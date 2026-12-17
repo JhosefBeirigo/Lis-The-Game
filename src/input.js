@@ -4,6 +4,7 @@
   const MOVE_LEFT = new Set(['ArrowLeft', 'KeyA']);
   const MOVE_RIGHT = new Set(['ArrowRight', 'KeyD']);
   const JUMP_KEYS = new Set(['ArrowUp', 'KeyW', 'Space', 'KeyZ', 'KeyK']);
+  const DASH_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'KeyX', 'KeyJ', 'KeyL']);
 
   class InputManager {
     constructor() {
@@ -13,6 +14,7 @@
       this.touchJumpHeld = false;
       this.jumpPressedFrame = false;
       this.jumpReleasedFrame = false;
+      this.dashPressedFrame = false;
       this.restartPressed = false;
       this.pausePressed = false;
       this.confirmPressed = false;
@@ -20,6 +22,7 @@
 
       // Edge-tracking for gamepad
       this._prevPadJump = false;
+      this._prevPadDash = false;
       this._prevPadRestart = false;
       this._prevPadPause = false;
 
@@ -62,6 +65,9 @@
         if (JUMP_KEYS.has(code)) {
           this.jumpPressedFrame = true;
         }
+        if (DASH_KEYS.has(code)) {
+          this.dashPressedFrame = true;
+        }
         if (code === 'KeyR') {
           this.restartPressed = true;
         }
@@ -92,6 +98,7 @@
       this.clearTouch();
       this.jumpPressedFrame = false;
       this.jumpReleasedFrame = false;
+      this.dashPressedFrame = false;
     }
 
     setTouchMove(dir) {
@@ -111,6 +118,10 @@
       }
     }
 
+    triggerTouchDash() {
+      this.dashPressedFrame = true;
+    }
+
     clearTouch() {
       this.touchLeft = false;
       this.touchRight = false;
@@ -127,6 +138,7 @@
     clearEdges() {
       this.jumpPressedFrame = false;
       this.jumpReleasedFrame = false;
+      this.dashPressedFrame = false;
       this.restartPressed = false;
       this.pausePressed = false;
       this.confirmPressed = false;
@@ -145,6 +157,7 @@
       if (!pad) {
         this._lastPadAxes = { left: false, right: false, jumpHeld: false };
         this._prevPadJump = false;
+        this._prevPadDash = false;
         this._prevPadRestart = false;
         this._prevPadPause = false;
         return this._lastPadAxes;
@@ -157,6 +170,10 @@
         (pad.buttons[0] && pad.buttons[0].pressed) ||
         (pad.buttons[1] && pad.buttons[1].pressed)
       );
+      const padDash = !!(
+        (pad.buttons[2] && pad.buttons[2].pressed) ||
+        (pad.buttons[5] && pad.buttons[5].pressed)
+      );
       const padRestart = !!(pad.buttons[3] && pad.buttons[3].pressed);
       const padPause = !!(pad.buttons[9] && pad.buttons[9].pressed);
 
@@ -166,10 +183,12 @@
       } else if (!jumpHeld && this._prevPadJump) {
         this.jumpReleasedFrame = true;
       }
+      if (padDash && !this._prevPadDash) this.dashPressedFrame = true;
       if (padRestart && !this._prevPadRestart) this.restartPressed = true;
       if (padPause && !this._prevPadPause) this.pausePressed = true;
 
       this._prevPadJump = jumpHeld;
+      this._prevPadDash = padDash;
       this._prevPadRestart = padRestart;
       this._prevPadPause = padPause;
 
@@ -179,7 +198,7 @@
 
     /**
      * Reads current input snapshot for a physics step.
-     * Edge flags (jumpPressed/jumpReleased) are consumed so they only fire once per press.
+     * Edge flags (jumpPressed/jumpReleased/dashPressed) are consumed so they only fire once per press.
      */
     consumeStepInput() {
       const pad = this._lastPadAxes || { left: false, right: false, jumpHeld: false };
@@ -193,10 +212,12 @@
         jumpHeld,
         jumpPressed: this.jumpPressedFrame,
         jumpReleased: this.jumpReleasedFrame,
+        dashPressed: this.dashPressedFrame,
       };
 
       this.jumpPressedFrame = false;
       this.jumpReleasedFrame = false;
+      this.dashPressedFrame = false;
       return snapshot;
     }
 

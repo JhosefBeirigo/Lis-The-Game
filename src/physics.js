@@ -15,6 +15,18 @@
       wasOnGround: false,
       coyoteTimer: 0,
       jumpBufferTimer: 0,
+      airJumpsLeft: C.MAX_AIR_JUMPS,
+      wallDir: 0, // -1 touching wall on left, +1 on right, 0 none
+      wallCoyoteTimer: 0,
+      lastWallDir: 0,
+      wallJumpLockTimer: 0,
+      isWallSliding: false,
+      dashAvailable: true,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashDir: 1,
+      afterimages: [],
+      _afterimageClock: 0,
       jumpHeld: false,
       isJumping: false,
       launchedBySpring: false,
@@ -62,6 +74,28 @@
     return false;
   }
 
+  function detectWallContact(world, player) {
+    const T = G.CONSTANTS.TILE;
+    const minR = Math.floor((player.y + 6) / T);
+    const maxR = Math.floor((player.y + player.h - 6) / T);
+
+    // Check 1px outside right edge
+    const rightCol = Math.floor((player.x + player.w + 0.8) / T);
+    if (rightCol < world.cols) {
+      for (let r = minR; r <= maxR; r++) {
+        if (isTileSolid(world, rightCol, r)) return 1;
+      }
+    }
+    // Check 1px outside left edge
+    const leftCol = Math.floor((player.x - 0.8) / T);
+    if (leftCol >= 0) {
+      for (let r = minR; r <= maxR; r++) {
+        if (isTileSolid(world, leftCol, r)) return -1;
+      }
+    }
+    return 0;
+  }
+
   function triggerCrumbleBelow(world, player) {
     const T = G.CONSTANTS.TILE;
     const footRow = Math.floor((player.y + player.h + 1) / T);
@@ -77,14 +111,18 @@
   }
 
   /**
-   * Advances player movement, jump feel helpers, axis-separated tile & platform
-   * collisions, and returns events produced during this fixed step.
+   * Advances player movement (run, double jump, wall slide/jump, dash),
+   * axis-separated tile & platform collisions, and returns events produced.
    */
   function stepPlayerPhysics(player, world, input, dt) {
     const C = G.CONSTANTS;
     const T = C.TILE;
     const events = {
       jumped: false,
+      doubleJumped: false,
+      wallJumped: false,
+      dashed: false,
+      wallSliding: false,
       landed: false,
       springBounced: false,
       died: false,
@@ -95,10 +133,22 @@
 
     player.wasOnGround = player.onGround;
 
-    // Start speedrun timer upon first intentional movement/jump input
-    if (!player.hasMoved && (input.moveX !== 0 || input.jumpPressed)) {
+    // Fade existing afterimages
+    for (let i = player.afterimages.length - 1; i >= 0; i--) {
+      player.afterimages[i].alpha -= dt * 4.2;
+      if (player.afterimages[i].alpha <= 0) {
+        player.afterimages.splice(i, 1);
+      }
+    }
+
+    // Start speedrun timer upon first intentional movement/jump/dash input
+    if (!player.hasMoved && (input.moveX !== 0 || input.jumpPressed || input.dashPressed)) {
       player.hasMoved = true;
     }
+
+    // Tick cooldowns
+    if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+    if (player.wallJumpLockTimer > 0) player.wallJumpLockTimer = Math.max(0, player.wallJumpLockTimer - dt);
 
     // 1. Carry player with moving platform they stood on last frame
     if (player.onGround && player.ridingPlatform) {
@@ -113,35 +163,47 @@
       }
     }
 
-    // 2. Horizontal velocity with snappy turnarounds
-    const targetVx = input.moveX * C.MAX_RUN_SPEED;
-    if (input.moveX !== 0) {
-      player.facing = input.moveX > 0 ? 1 : -1;
-      const reversing = player.vx !== 0 && Math.sign(player.vx) !== input.moveX;
-      const accel = player.onGround
-        ? reversing
-          ? C.GROUND_TURN_ACCEL
-          : C.GROUND_ACCEL
-        : C.AIR_ACCEL;
-      if (player.vx < targetVx) {
-        player.vx = Math.min(targetVx, player.vx + accel * dt);
-      } else if (player.vx > targetVx) {
-        player.vx = Math.max(targetVx, player.vx - accel * dt);
-      }
-    } else {
-      const decel = player.onGround ? C.GROUND_DECEL : C.AIR_DECEL;
-      if (player.vx > 0) {
-        player.vx = Math.max(0, player.vx - decel * dt);
-      } else if (player.vx < 0) {
-        player.vx = Math.min(0, player.vx + decel * dt);
-      }
+    // 2. Trigger Air / Ground Dash
+    if (input.dashPressed && player.dashAvailable && player.dashCooldown <= 0 && player.dashTimer <= 0) {
+      const dir = input.moveX !== 0 ? input.moveX : player.facing;
+      player.facing = dir;
+      player.dashDir = dir;
+      player.dashTimer = C.DASH_DURATION;
+      player.dashCooldown = C.DASH_COOLDOWN;
+      player.dashAvailable = false;
+      player.vx = dir * C.DASH_SPEED;
+      player.vy = 0;
+      player.launchedBySpring = false;
+      player.isWallSliding = false;
+      player.squashX = 1.32;
+      player.squashY = 0.76;
+      player._afterimageClock = 0;
+      player.afterimages.push({
+        x: player.x + player.w * 0.5,
+        y: player.y + player.h,
+        facing: player.facing,
+        frame: 4,
+        alpha: 0.75,
+      });
+      events.dashed = true;
     }
 
-    // 3. Coyote time & jump buffer timers
+    // 3. Coyote time, wall coyote time & jump buffer timers
     if (player.onGround) {
       player.coyoteTimer = C.COYOTE_TIME;
+      player.airJumpsLeft = C.MAX_AIR_JUMPS;
+      if (player.dashTimer <= 0) {
+        player.dashAvailable = true;
+      }
+      player.wallCoyoteTimer = 0;
     } else {
       player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+      if (player.wallDir !== 0) {
+        player.wallCoyoteTimer = C.WALL_COYOTE_TIME;
+        player.lastWallDir = player.wallDir;
+      } else {
+        player.wallCoyoteTimer = Math.max(0, player.wallCoyoteTimer - dt);
+      }
     }
 
     if (input.jumpPressed) {
@@ -150,37 +212,132 @@
       player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
     }
 
-    // Execute buffered jump if grounded or within coyote window
-    if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
-      player.vy = C.JUMP_VEL;
-      player.onGround = false;
-      player.ridingPlatform = null;
-      player.coyoteTimer = 0;
-      player.jumpBufferTimer = 0;
-      player.isJumping = true;
-      player.launchedBySpring = false;
-      player.squashX = 0.82;
-      player.squashY = 1.22;
-      events.jumped = true;
+    // 4. Horizontal acceleration (skipped during dash or brief wall-jump push lock)
+    if (player.dashTimer > 0) {
+      player.dashTimer = Math.max(0, player.dashTimer - dt);
+      player.vx = player.dashDir * C.DASH_SPEED;
+      player.vy = 0;
+      player._afterimageClock += dt;
+      if (player._afterimageClock >= 0.028) {
+        player._afterimageClock = 0;
+        player.afterimages.push({
+          x: player.x + player.w * 0.5,
+          y: player.y + player.h,
+          facing: player.facing,
+          frame: 5,
+          alpha: 0.68,
+        });
+      }
+      if (player.dashTimer <= 0) {
+        // Carry crisp momentum out of dash
+        player.vx = player.dashDir * C.MAX_RUN_SPEED * 1.05;
+      }
+    } else if (player.wallJumpLockTimer <= 0) {
+      const targetVx = input.moveX * C.MAX_RUN_SPEED;
+      if (input.moveX !== 0) {
+        player.facing = input.moveX > 0 ? 1 : -1;
+        const reversing = player.vx !== 0 && Math.sign(player.vx) !== input.moveX;
+        const accel = player.onGround
+          ? reversing
+            ? C.GROUND_TURN_ACCEL
+            : C.GROUND_ACCEL
+          : C.AIR_ACCEL;
+        if (player.vx < targetVx) {
+          player.vx = Math.min(targetVx, player.vx + accel * dt);
+        } else if (player.vx > targetVx) {
+          player.vx = Math.max(targetVx, player.vx - accel * dt);
+        }
+      } else {
+        const decel = player.onGround ? C.GROUND_DECEL : C.AIR_DECEL;
+        if (player.vx > 0) {
+          player.vx = Math.max(0, player.vx - decel * dt);
+        } else if (player.vx < 0) {
+          player.vx = Math.min(0, player.vx + decel * dt);
+        }
+      }
     }
 
-    // Variable jump height: release jump early to cut upward momentum
-    // Never cut spring bounce arc!
-    if (input.jumpReleased && player.vy < -60 && !player.launchedBySpring) {
+    // 5. Execute Jump: Ground/Coyote -> Wall Jump -> Double Jump (in strict priority order)
+    if (player.jumpBufferTimer > 0) {
+      if (player.coyoteTimer > 0) {
+        // Primary ground/coyote jump
+        player.dashTimer = 0;
+        player.vy = C.JUMP_VEL;
+        player.onGround = false;
+        player.ridingPlatform = null;
+        player.coyoteTimer = 0;
+        player.jumpBufferTimer = 0;
+        player.isJumping = true;
+        player.launchedBySpring = false;
+        player.squashX = 0.82;
+        player.squashY = 1.22;
+        events.jumped = true;
+      } else if (player.wallCoyoteTimer > 0 && player.lastWallDir !== 0) {
+        // Parkour Wall Jump: kick away from wall and refresh air jump + dash!
+        const kickDir = -player.lastWallDir;
+        player.dashTimer = 0;
+        player.vx = kickDir * C.WALL_JUMP_VX;
+        player.vy = C.WALL_JUMP_VY;
+        player.facing = kickDir;
+        player.wallCoyoteTimer = 0;
+        player.wallDir = 0;
+        player.wallJumpLockTimer = C.WALL_JUMP_LOCK_TIME;
+        player.jumpBufferTimer = 0;
+        player.airJumpsLeft = C.MAX_AIR_JUMPS;
+        player.dashAvailable = true;
+        player.isJumping = true;
+        player.isWallSliding = false;
+        player.launchedBySpring = false;
+        player.squashX = 0.78;
+        player.squashY = 1.25;
+        player.afterimages.push({
+          x: player.x + player.w * 0.5,
+          y: player.y + player.h,
+          facing: player.facing,
+          frame: 6,
+          alpha: 0.55,
+        });
+        events.wallJumped = true;
+      } else if (input.jumpPressed && player.airJumpsLeft > 0) {
+        // Mid-air Double Jump! (requires fresh press so jumpBuffer doesn't accidentally eat air jump)
+        player.dashTimer = 0;
+        player.vy = C.DOUBLE_JUMP_VEL;
+        player.airJumpsLeft--;
+        player.jumpBufferTimer = 0;
+        player.isJumping = true;
+        player.launchedBySpring = false;
+        player.squashX = 0.8;
+        player.squashY = 1.24;
+        player.afterimages.push({
+          x: player.x + player.w * 0.5,
+          y: player.y + player.h,
+          facing: player.facing,
+          frame: 6,
+          alpha: 0.55,
+        });
+        events.doubleJumped = true;
+      }
+    }
+
+    // Variable jump height: release jump early to cut upward momentum (never cut spring or dash!)
+    if (input.jumpReleased && player.vy < -60 && !player.launchedBySpring && player.dashTimer <= 0) {
       player.vy *= C.JUMP_CUT_MULT;
     }
 
-    // 4. Gravity (asymmetric rise/fall + subtle hang at jump apex)
-    let grav = player.vy < 0 ? C.GRAVITY_RISE : C.GRAVITY_FALL;
-    if (Math.abs(player.vy) < C.APEX_VEL_THRESHOLD && input.jumpHeld && !player.onGround) {
-      grav *= C.APEX_GRAVITY_MULT;
-    }
-    player.vy = Math.min(C.MAX_FALL_SPEED, player.vy + grav * dt);
-    if (player.vy >= 0) {
-      player.launchedBySpring = false;
+    // 6. Gravity (disabled during dash; capped while wall-sliding)
+    player.isWallSliding = false;
+    if (player.dashTimer <= 0) {
+      let grav = player.vy < 0 ? C.GRAVITY_RISE : C.GRAVITY_FALL;
+      if (Math.abs(player.vy) < C.APEX_VEL_THRESHOLD && input.jumpHeld && !player.onGround) {
+        grav *= C.APEX_GRAVITY_MULT;
+      }
+      player.vy = Math.min(C.MAX_FALL_SPEED, player.vy + grav * dt);
+      if (player.vy >= 0) {
+        player.launchedBySpring = false;
+      }
     }
 
-    // 5. Axis-separated movement: X first
+    // 7. Axis-separated movement: X first
     player.x += player.vx * dt;
     if (player.vx > 0) {
       const rightCol = Math.floor((player.x + player.w - 0.001) / T);
@@ -190,6 +347,7 @@
         if (isTileSolid(world, rightCol, r)) {
           player.x = rightCol * T - player.w;
           player.vx = 0;
+          player.dashTimer = 0;
           break;
         }
       }
@@ -201,12 +359,13 @@
         if (isTileSolid(world, leftCol, r)) {
           player.x = (leftCol + 1) * T;
           player.vx = 0;
+          player.dashTimer = 0;
           break;
         }
       }
     }
 
-    // 6. Axis-separated movement: Y second
+    // 8. Axis-separated movement: Y second
     const prevBottom = player.y + player.h;
     player.y += player.vy * dt;
     player.onGround = false;
@@ -293,11 +452,55 @@
           player.vy = 0;
         }
       }
+    } else if (player.dashTimer > 0 && player.wasOnGround) {
+      // Preserve grounded state while dashing along a flat surface
+      const probeRow = Math.floor((player.y + player.h + 1) / T);
+      const minC = Math.floor((player.x + 0.01) / T);
+      const maxC = Math.floor((player.x + player.w - 0.01) / T);
+      for (let c = minC; c <= maxC; c++) {
+        if (
+          isTileSolid(world, c, probeRow) ||
+          (isTileOneWay(world, c, probeRow) && Math.abs(player.y + player.h - probeRow * T) <= 2.5)
+        ) {
+          player.onGround = true;
+          break;
+        }
+      }
+      if (!player.onGround && world.movingPlatforms) {
+        for (const mp of world.movingPlatforms) {
+          if (
+            player.x + player.w > mp.x + 1 &&
+            player.x < mp.x + mp.w - 1 &&
+            Math.abs(player.y + player.h - mp.y) <= 3
+          ) {
+            player.onGround = true;
+            player.ridingPlatform = mp;
+            break;
+          }
+        }
+      }
+    }
+
+    // 9. Wall contact & Wall Slide clamping (only when airborne)
+    if (!player.onGround) {
+      player.wallDir = detectWallContact(world, player);
+      if (player.wallDir !== 0 && player.vy > 0 && player.dashTimer <= 0) {
+        // Gentle slide when touching wall while falling (stronger grip when pressing toward wall)
+        if (input.moveX === player.wallDir || player.vy > C.WALL_SLIDE_MAX_FALL) {
+          player.vy = Math.min(player.vy, C.WALL_SLIDE_MAX_FALL);
+          player.isWallSliding = true;
+          events.wallSliding = true;
+        }
+      }
+    } else {
+      player.wallDir = 0;
     }
 
     if (player.onGround && !player.wasOnGround) {
       player.isJumping = false;
       player.launchedBySpring = false;
+      player.airJumpsLeft = C.MAX_AIR_JUMPS;
+      player.dashAvailable = true;
       player.squashX = 1.2;
       player.squashY = 0.84;
       events.landed = true;
@@ -313,13 +516,13 @@
     player.squashY += (1 - player.squashY) * Math.min(1, dt * 18);
     player.animTime += dt;
 
-    // 7. Fall out of world check
+    // 10. Fall out of world check
     if (player.y > world.rows * T + 48) {
       events.died = true;
       return events;
     }
 
-    // 8. Springs (bounce pad - single trigger with cooldown & upward-launch guard)
+    // 11. Springs (bounce pad - single trigger with cooldown & refreshes double jump + dash!)
     if (world.springs) {
       for (const sp of world.springs) {
         if (
@@ -336,16 +539,18 @@
             T - 14
           )
         ) {
-          // Snap feet neatly onto pad top so it triggers cleanly once
           const padTopY = sp.y + 14 - player.h;
           if (!collidesSolidAt(world, player.x, padTopY, player.w, player.h)) {
             player.y = padTopY;
           }
+          player.dashTimer = 0;
           player.vy = C.SPRING_VEL;
           player.onGround = false;
           player.ridingPlatform = null;
           player.coyoteTimer = 0;
           player.jumpBufferTimer = 0;
+          player.airJumpsLeft = C.MAX_AIR_JUMPS;
+          player.dashAvailable = true;
           player.isJumping = true;
           player.launchedBySpring = true;
           player.squashX = 0.74;
@@ -358,7 +563,7 @@
       }
     }
 
-    // 9. Hazards: Spikes (forgiving inner hitbox so edge grazes feel fair)
+    // 12. Hazards: Spikes (forgiving inner hitbox)
     if (world.spikes) {
       for (const sk of world.spikes) {
         const hx = sk.x + 6;
@@ -372,7 +577,7 @@
       }
     }
 
-    // 10. Hazards: Patrolling saws / enemies
+    // 13. Hazards: Patrolling saws / drones
     if (world.patrollers) {
       for (const e of world.patrollers) {
         const cx = e.x + e.r;
@@ -389,7 +594,7 @@
       }
     }
 
-    // 11. Hearts (optional collectibles)
+    // 14. Hearts (optional collectibles)
     if (world.hearts) {
       for (const h of world.hearts) {
         if (!h.collected && aabbOverlap(player.x - 2, player.y - 2, player.w + 4, player.h + 4, h.x + 6, h.y + 6, 20, 20)) {
@@ -399,7 +604,7 @@
       }
     }
 
-    // 12. Checkpoints
+    // 15. Checkpoints
     if (world.checkpoints) {
       for (const cp of world.checkpoints) {
         if (!cp.active && aabbOverlap(player.x, player.y, player.w, player.h, cp.x + 4, cp.y - 8, 24, 40)) {
@@ -409,7 +614,7 @@
       }
     }
 
-    // 13. Goal (partner waiting for a kiss!)
+    // 16. Goal (partner waiting for a kiss!)
     if (world.goal) {
       const pcx = player.x + player.w * 0.5;
       const pcy = player.y + player.h * 0.5;

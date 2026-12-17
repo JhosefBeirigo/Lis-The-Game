@@ -18,9 +18,15 @@
         }
       } catch (_) {}
 
-      // Dual-mode soundtrack state ('menu' -> 8-bit, 'gameplay' -> full original)
+      // Dual-mode soundtrack state ('menu' -> 8-bit, 'gameplay' -> full original or 8-bit if user prefers)
       this.trackIndex = 0;
       this.musicMode = 'menu';
+      this.prefer8bit = false;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          this.prefer8bit = localStorage.getItem('lis_game_prefer_8bit') === '1';
+        }
+      } catch (_) {}
       this.musicUnlocked = false;
       this.bgHidden = false;
       this.menuVolume = 0.42;
@@ -86,14 +92,22 @@
       return this._bgm;
     }
 
+    isPlayingRetro() {
+      return this._effectiveIsRetro();
+    }
+
+    _effectiveIsRetro() {
+      return this.musicMode === 'menu' || this.prefer8bit;
+    }
+
     _emitTrackChange() {
       if (typeof this.onTrackChange === 'function') {
-        this.onTrackChange(this.getCurrentTrack(), this.musicMode);
+        this.onTrackChange(this.getCurrentTrack(), this._effectiveIsRetro() ? '16bit' : 'full');
       }
     }
 
     _targetVolume() {
-      return this.musicMode === 'gameplay' ? this.gameplayVolume : this.menuVolume;
+      return this._effectiveIsRetro() ? this.menuVolume : this.gameplayVolume;
     }
 
     _fadeInBgm(targetVol) {
@@ -159,7 +173,7 @@
       const bgm = this._ensureBgmElement();
       if (!bgm) return;
 
-      const rawPath = this.musicMode === 'gameplay' ? track.full : track.menu8bit;
+      const rawPath = this._effectiveIsRetro() ? (track.menuRetro || track.menu8bit) : track.full;
       const encodedUrl = encodePathSegments(rawPath);
       const needsSourceChange = this._currentSrc !== encodedUrl;
 
@@ -226,25 +240,50 @@
       this._playCurrentTrack(null);
     }
 
+    toggle8BitPreference() {
+      this.prefer8bit = !this.prefer8bit;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('lis_game_prefer_8bit', this.prefer8bit ? '1' : '0');
+        }
+      } catch (_) {}
+
+      const prevTime =
+        this._bgm && (!this._bgm.paused || this._bgm.currentTime > 0.35)
+          ? this._bgm.currentTime || 0
+          : null;
+      this.musicUnlocked = true;
+      if (!this.muted && !this.bgHidden) {
+        this._playCurrentTrack(prevTime);
+      } else {
+        this._emitTrackChange();
+      }
+      return this.prefer8bit;
+    }
+
     setMusicMode(mode, syncTimestamp) {
       const normalized = mode === 'gameplay' ? 'gameplay' : 'menu';
-      const changed = normalized !== this.musicMode;
+      const prevWasRetro = this._effectiveIsRetro();
+      this.musicMode = normalized;
+      const nowIsRetro = this._effectiveIsRetro();
+      const sourceChanged = prevWasRetro !== nowIsRetro;
+
       let prevTime = null;
-      if (changed && syncTimestamp !== false && this._bgm && !this._bgm.paused) {
+      if (sourceChanged && syncTimestamp !== false && this._bgm && !this._bgm.paused) {
         prevTime = this._bgm.currentTime || 0;
       }
-      this.musicMode = normalized;
-      if (changed) {
+      if (sourceChanged) {
         this._playCurrentTrack(prevTime);
       } else if (
         this.musicUnlocked &&
         !this.muted &&
         !this.bgHidden &&
         !this._pendingLoad &&
-        this._bgm &&
-        this._bgm.paused
+        (!this._bgm || this._bgm.paused)
       ) {
         this._playCurrentTrack(null);
+      } else {
+        this._emitTrackChange();
       }
     }
 
@@ -322,7 +361,22 @@
     }
 
     playJump() {
-      this._tone('square', 240, 560, 0.11, 0.07, 0);
+      this._tone('square', 240, 540, 0.1, 0.07, 0);
+    }
+
+    playDoubleJump() {
+      this._tone('square', 360, 740, 0.11, 0.07, 0);
+      this._tone('triangle', 520, 880, 0.08, 0.05, 0.03);
+    }
+
+    playWallJump() {
+      this._tone('square', 300, 640, 0.1, 0.07, 0);
+      this._tone('triangle', 190, 420, 0.07, 0.06, 0);
+    }
+
+    playDash() {
+      this._tone('sawtooth', 420, 140, 0.12, 0.075, 0);
+      this._tone('triangle', 680, 260, 0.1, 0.05, 0.01);
     }
 
     playLand() {

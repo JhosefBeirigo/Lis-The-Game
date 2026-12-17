@@ -47,6 +47,13 @@
 
       this.records = loadRecords();
       this.selectedChar = 'jho'; // 'jho' | 'lis'
+      this.lisSkin = 'default'; // 'default' | 'purple' | 'gold'
+      try {
+        const savedSkin = localStorage.getItem('lis_game_skin');
+        if (savedSkin === 'default' || savedSkin === 'purple' || savedSkin === 'gold') {
+          this.lisSkin = savedSkin;
+        }
+      } catch (_) {}
       this.levelIndex = 0;
       this.state = G.CONSTANTS.STATE.MENU;
 
@@ -68,8 +75,10 @@
       this._registerServiceWorker();
       this.input.attach(window);
 
-      this.audio.onTrackChange = (track, mode) => this._updateTrackLabels(track, mode);
-      this._updateTrackLabels(this.audio.getCurrentTrack(), 'menu');
+      this.audio.onTrackChange = (track, styleTag) => this._updateTrackLabels(track, styleTag);
+      this._updateTrackLabels(this.audio.getCurrentTrack(), '16bit');
+      this._update8BitToggleLabels();
+      this._applyLisSkinUI();
 
       this.loadLevel(0, true);
       this._renderLevelGrid();
@@ -102,6 +111,12 @@
       });
       document.getElementById('btn-char-lis').addEventListener('click', () => {
         this._selectCharacter('lis');
+      });
+
+      document.querySelectorAll('.skin-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._selectLisSkin(btn.dataset.skin || 'default');
+        });
       });
 
       this.elBtnPlay.addEventListener('click', () => {
@@ -141,6 +156,8 @@
       const btnPrevTrack = document.getElementById('btn-prev-track');
       const btnNextTrack = document.getElementById('btn-next-track');
       const btnNextTrackPause = document.getElementById('btn-next-track-pause');
+      const btnToggle8Bit = document.getElementById('btn-toggle-8bit');
+      const btnToggle8BitPause = document.getElementById('btn-toggle-8bit-pause');
       if (btnPrevTrack) {
         btnPrevTrack.addEventListener('click', () => {
           this.audio.playSelect();
@@ -159,6 +176,13 @@
           this.audio.nextTrack(true);
         });
       }
+      const onToggle8Bit = () => {
+        this.audio.playSelect();
+        this.audio.toggle8BitPreference();
+        this._update8BitToggleLabels();
+      };
+      if (btnToggle8Bit) btnToggle8Bit.addEventListener('click', onToggle8Bit);
+      if (btnToggle8BitPause) btnToggle8BitPause.addEventListener('click', onToggle8Bit);
 
       document.getElementById('btn-next-level').addEventListener('click', () => {
         this.audio.playSelect();
@@ -263,16 +287,52 @@
       });
     }
 
-    _updateTrackLabels(track, mode) {
+    _update8BitToggleLabels() {
+      const isRetro = this.audio.prefer8bit;
+      const menuBtn = document.getElementById('btn-toggle-8bit');
+      const pauseBtn = document.getElementById('btn-toggle-8bit-pause');
+      if (menuBtn) {
+        menuBtn.textContent = isRetro ? '🎮 Jogo: 16-bit' : '🎮 Jogo: Original';
+        menuBtn.classList.toggle('btn-active-8bit', isRetro);
+      }
+      if (pauseBtn) {
+        pauseBtn.textContent = isRetro ? '🎵 Modo: 16-bit' : '🎵 Modo: Original';
+        pauseBtn.classList.toggle('btn-active-8bit', isRetro);
+      }
+    }
+
+    _updateTrackLabels(track, styleTag) {
       const menuEl = document.getElementById('menu-track-label');
       const pauseEl = document.getElementById('pause-track-label');
       if (!track) return;
       if (menuEl) {
-        menuEl.textContent = `♪ 8-bit: ${track.title}`;
+        menuEl.textContent = `♪ 16-bit: ${track.title}`;
       }
       if (pauseEl) {
-        const tag = mode === 'gameplay' ? 'Original' : '8-bit';
+        const tag = styleTag === '16bit' ? '16-bit' : 'Original';
         pauseEl.textContent = `♪ ${tag}: ${track.title}`;
+      }
+    }
+
+    _selectLisSkin(skinId) {
+      if (skinId !== 'default' && skinId !== 'purple' && skinId !== 'gold') return;
+      this.lisSkin = skinId;
+      this.audio.playSelect();
+      try {
+        localStorage.setItem('lis_game_skin', skinId);
+      } catch (_) {}
+      this._applyLisSkinUI();
+    }
+
+    _applyLisSkinUI() {
+      document.querySelectorAll('.skin-chip').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.skin === this.lisSkin);
+      });
+      for (const id of ['menu-lis-preview', 'campaign-lis-preview']) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        el.classList.toggle('skin-purple', this.lisSkin === 'purple');
+        el.classList.toggle('skin-gold', this.lisSkin === 'gold');
       }
     }
 
@@ -298,6 +358,7 @@
       const leftBtn = document.getElementById('touch-left');
       const rightBtn = document.getElementById('touch-right');
       const jumpBtn = document.getElementById('touch-jump');
+      const dashBtn = document.getElementById('touch-dash');
       const resetBtn = document.getElementById('touch-reset');
       const pauseBtn = document.getElementById('touch-pause');
 
@@ -391,6 +452,17 @@
         jumpBtn.addEventListener('lostpointercapture', releaseJump);
       }
 
+      if (dashBtn) {
+        dashBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          document.body.classList.add('is-touch');
+          dashBtn.classList.add('pressed');
+          this.input.triggerTouchDash();
+          this._vibrate(10);
+          setTimeout(() => dashBtn.classList.remove('pressed'), 120);
+        });
+      }
+
       if (resetBtn) {
         resetBtn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
@@ -478,7 +550,11 @@
       if (nextState === S.PAUSED) {
         const lv = G.LEVELS[this.levelIndex];
         document.getElementById('pause-level-name').textContent = `Fase ${lv.id}: ${lv.name}`;
-        this._updateTrackLabels(this.audio.getCurrentTrack(), this.audio.musicMode);
+        this._updateTrackLabels(
+          this.audio.getCurrentTrack(),
+          this.audio.isPlayingRetro() ? '16bit' : 'full'
+        );
+        this._update8BitToggleLabels();
       }
 
       // Dual-mode soundtrack: 8-bit in menu/campaign summary, full song in gameplay
@@ -566,18 +642,18 @@
       this.player.facing = 1;
       this.player.squashX = 1;
       this.player.squashY = 1;
-      // Position player right next to waiting partner facing them
+      // Position player facing partner for the animated kiss sequence
       const T = G.CONSTANTS.TILE;
-      this.player.x = this.world.goal.x - 10;
+      this.player.x = this.world.goal.x - 14;
       this.player.y = this.world.goal.y + T - this.player.h;
       this.player.onGround = true;
 
-      // Immediate celebratory burst of pixel hearts
+      // Celebratory burst of purple/violet pixel hearts
       const midX = this.world.goal.x + 6;
       const midY = this.world.goal.y - 6;
       G.Entities.spawnParticles(this.world, midX, midY, 14, {
         kind: 'heart',
-        colors: ['#ff2e7a', '#ff6aa0', '#ffd166'],
+        colors: ['#a855f7', '#c084fc', '#f472b6', '#ffd166'],
         speedMin: 40,
         speedMax: 120,
         gravity: -40,
@@ -726,7 +802,7 @@
             2,
             {
               kind: 'heart',
-              colors: ['#ff2e7a', '#ff85b3', '#ffd166'],
+              colors: ['#a855f7', '#c084fc', '#e9d5ff', '#ffd166'],
               speedMin: 20,
               speedMax: 55,
               angleMin: -Math.PI * 0.85,
@@ -737,7 +813,7 @@
             }
           );
         }
-        if (this.kissTimer >= 1.25) {
+        if (this.kissTimer >= 1.65) {
           this._showVictoryModal();
         }
         return;
@@ -760,6 +836,11 @@
         this.timer += dt;
       }
 
+      const trailColors =
+        this.selectedChar === 'lis'
+          ? ['#a855f7', '#c084fc', '#e9d5ff']
+          : ['#0f0c14', '#262133', '#475569'];
+
       if (events.jumped) {
         this.audio.playJump();
         this._vibrate(8);
@@ -769,7 +850,7 @@
           this.player.y + this.player.h,
           5,
           {
-            colors: ['#ffffff', '#ffd6e8'],
+            colors: trailColors,
             speedMin: 20,
             speedMax: 65,
             angleMin: -Math.PI,
@@ -780,6 +861,82 @@
             size: 2,
           }
         );
+      }
+
+      if (events.doubleJumped) {
+        this.audio.playDoubleJump();
+        this._vibrate(10);
+        G.Entities.spawnParticles(
+          this.world,
+          this.player.x + this.player.w * 0.5,
+          this.player.y + this.player.h,
+          9,
+          {
+            kind: this.selectedChar === 'lis' ? 'heart' : 'pixel',
+            colors: trailColors,
+            speedMin: 35,
+            speedMax: 95,
+            gravity: 120,
+            lifeMin: 0.18,
+            lifeMax: 0.36,
+            size: 3,
+          }
+        );
+      }
+
+      if (events.wallJumped) {
+        this.audio.playWallJump();
+        this._vibrate(12);
+        G.Entities.spawnParticles(
+          this.world,
+          this.player.x + this.player.w * 0.5,
+          this.player.y + this.player.h * 0.6,
+          8,
+          {
+            colors: trailColors,
+            speedMin: 35,
+            speedMax: 110,
+            gravity: 180,
+            lifeMin: 0.15,
+            lifeMax: 0.32,
+            size: 3,
+          }
+        );
+      }
+
+      if (events.dashed) {
+        this.audio.playDash();
+        this._vibrate(14);
+        this.world.shakeTime = 0.06;
+        this.world.shakeMag = 1.5;
+        G.Entities.spawnParticles(
+          this.world,
+          this.player.x + this.player.w * 0.5,
+          this.player.y + this.player.h * 0.5,
+          12,
+          {
+            colors: trailColors,
+            speedMin: 40,
+            speedMax: 130,
+            gravity: 60,
+            lifeMin: 0.16,
+            lifeMax: 0.34,
+            size: 3,
+          }
+        );
+      }
+
+      if (events.wallSliding && Math.random() < 0.32) {
+        const wx = this.player.wallDir > 0 ? this.player.x + this.player.w : this.player.x;
+        G.Entities.spawnParticles(this.world, wx, this.player.y + 16, 1, {
+          colors: trailColors,
+          speedMin: 8,
+          speedMax: 30,
+          gravity: 90,
+          lifeMin: 0.12,
+          lifeMax: 0.22,
+          size: 2,
+        });
       }
 
       if (events.landed) {
@@ -832,7 +989,7 @@
           10,
           {
             kind: 'heart',
-            colors: ['#ff4d8d', '#ffd166'],
+            colors: ['#a855f7', '#c084fc', '#f3e8ff'],
             speedMin: 35,
             speedMax: 100,
             gravity: -20,
@@ -919,6 +1076,7 @@
         player: this.player,
         selectedChar: this.selectedChar,
         partnerChar: this.partnerChar,
+        lisSkin: this.lisSkin,
         state: this.state,
         timer: this.timer,
         kissTimer: this.kissTimer,

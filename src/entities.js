@@ -131,6 +131,11 @@
       checkpoints,
       movingPlatforms,
       patrollers,
+      signs: (levelDef.signs || []).map((s) => ({
+        x: s.col * T + T * 0.5,
+        y: s.row * T,
+        text: s.text,
+      })),
       particles: [],
       time: 0,
       shakeTime: 0,

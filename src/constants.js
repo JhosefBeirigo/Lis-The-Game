@@ -21,18 +21,31 @@
     GROUND_ACCEL: 1950,
     GROUND_DECEL: 2500,
     GROUND_TURN_ACCEL: 3400,
-    AIR_ACCEL: 1450,
+    AIR_ACCEL: 1480,
     AIR_DECEL: 680,
 
-    // Vertical movement & jump tuning
+    // Vertical movement & double-jump tuning
     GRAVITY_RISE: 1120,
     GRAVITY_FALL: 1580,
     APEX_GRAVITY_MULT: 0.72,
     APEX_VEL_THRESHOLD: 45,
-    JUMP_VEL: -435,
+    JUMP_VEL: -375,          // Tighter single jump (~63px / ~2.0 tiles)
+    DOUBLE_JUMP_VEL: -355,   // Mid-air second jump (~56px -> ~118px combined)
+    MAX_AIR_JUMPS: 1,
     JUMP_CUT_MULT: 0.48,
-    SPRING_VEL: -635,
+    SPRING_VEL: -620,
     MAX_FALL_SPEED: 560,
+
+    // Parkour: Wall Slide, Wall Jump & Dash
+    WALL_SLIDE_MAX_FALL: 110,
+    WALL_COYOTE_TIME: 0.095,
+    WALL_JUMP_VX: 245,
+    WALL_JUMP_VY: -385,
+    WALL_JUMP_LOCK_TIME: 0.11,
+
+    DASH_SPEED: 435,
+    DASH_DURATION: 0.135,
+    DASH_COOLDOWN: 0.18,
 
     // Precision game-feel helpers
     COYOTE_TIME: 0.095,
@@ -40,10 +53,10 @@
     CORNER_CORRECTION_PX: 6,
 
     // Hazard & entity timings
-    CRUMBLE_TIME: 0.38,
-    CRUMBLE_RESPAWN: 2.4,
+    CRUMBLE_TIME: 0.36,
+    CRUMBLE_RESPAWN: 2.3,
     DEATH_FREEZE_TIME: 0.24,
-    GOAL_TRIGGER_RADIUS: 26,
+    GOAL_TRIGGER_RADIUS: 28,
 
     // Tile codes
     TILES: Object.freeze({

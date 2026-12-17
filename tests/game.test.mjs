@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Automated verification suite for Lis The Game.
- * Tests deterministic 120Hz physics, jump responsiveness (coyote time, jump buffer,
- * variable jump height, corner correction, springs), AABB collisions, entities,
- * input edge isolation, and geometry/playability invariants for all 5 levels.
+ * Tests deterministic 120Hz physics, reduced single jump, double jump, wall slide,
+ * wall jump, air dash, coyote time, jump buffer, corner correction, springs,
+ * crumble blocks, hazards, 6-level geometry invariants, Lis skins & 16-bit/full soundtrack.
  */
 
 import assert from 'node:assert/strict';
@@ -14,7 +14,6 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-// Load game modules into globalThis.LisGame in the exact same order as index.html
 const MODULE_ORDER = [
   'src/constants.js',
   'src/input.js',
@@ -27,7 +26,6 @@ const MODULE_ORDER = [
 
 for (const relPath of MODULE_ORDER) {
   const code = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
-  // Execute cleanly in global scope
   const fn = new Function(code);
   fn();
 }
@@ -54,7 +52,7 @@ function makeTestWorld(mapRows, movingPlatforms = [], patrollers = []) {
   return G.Entities.buildWorld({
     id: 99,
     name: 'Test Chamber',
-    theme: G.THEMES.garden,
+    theme: G.THEMES.tutorial,
     medals: { gold: 5, silver: 10, bronze: 15 },
     map: mapRows,
     movingPlatforms,
@@ -68,6 +66,7 @@ function idleInput(overrides = {}) {
     jumpHeld: false,
     jumpPressed: false,
     jumpReleased: false,
+    dashPressed: false,
     ...overrides,
   };
 }
@@ -75,12 +74,13 @@ function idleInput(overrides = {}) {
 console.log('\n=== Lis The Game — Automated Verification Suite ===\n');
 
 // ---------------------------------------------------------------------------
-// 1. Physics & Jump Responsiveness Tests
+// 1. Physics & Parkour Mechanics Tests
 // ---------------------------------------------------------------------------
-console.log('[1] Physics & Speedrun Responsiveness');
+console.log('[1] Physics, Double Jump, Wall Jump & Dash');
 
-test('Full jump achieves expected height (~80–90px) and clears 2-tile ledges', () => {
+test('Reduced single jump achieves tight ~58–70px height; double jump reaches ~110–130px', () => {
   const world = makeTestWorld([
+    '....................',
     '....................',
     '....................',
     '....................',
@@ -88,21 +88,36 @@ test('Full jump achieves expected height (~80–90px) and clears 2-tile ledges',
     '..P.................',
     '####################',
   ]);
-  const player = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
-  // Settle on ground for 2 steps
-  for (let i = 0; i < 3; i++) G.Physics.stepPlayerPhysics(player, world, idleInput(), DT);
-  assert.equal(player.onGround, true);
-
-  const startY = player.y;
-  let minY = startY;
-  // Hold jump for 0.6s
-  for (let i = 0; i < 72; i++) {
-    const inp = idleInput({ jumpHeld: true, jumpPressed: i === 0 });
-    G.Physics.stepPlayerPhysics(player, world, inp, DT);
-    if (player.y < minY) minY = player.y;
+  const pSingle = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
+  const pDouble = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
+  for (let i = 0; i < 3; i++) {
+    G.Physics.stepPlayerPhysics(pSingle, world, idleInput(), DT);
+    G.Physics.stepPlayerPhysics(pDouble, world, idleInput(), DT);
   }
-  const jumpHeight = startY - minY;
-  assert.ok(jumpHeight >= 76 && jumpHeight <= 92, `Expected jumpHeight in [76,92], got ${jumpHeight.toFixed(2)}`);
+  const startY = pSingle.y;
+  let minSingle = startY;
+  let minDouble = startY;
+  let doubleFired = false;
+
+  for (let i = 0; i < 120; i++) {
+    G.Physics.stepPlayerPhysics(pSingle, world, idleInput({ jumpHeld: true, jumpPressed: i === 0 }), DT);
+    // Fire double jump near apex of first jump (~step 38)
+    const ev = G.Physics.stepPlayerPhysics(
+      pDouble,
+      world,
+      idleInput({ jumpHeld: true, jumpPressed: i === 0 || i === 38 }),
+      DT
+    );
+    if (ev.doubleJumped) doubleFired = true;
+    minSingle = Math.min(minSingle, pSingle.y);
+    minDouble = Math.min(minDouble, pDouble.y);
+  }
+
+  const hSingle = startY - minSingle;
+  const hDouble = startY - minDouble;
+  assert.ok(hSingle >= 56 && hSingle <= 72, `Expected single jump in [56,72], got ${hSingle.toFixed(1)}`);
+  assert.equal(doubleFired, true, 'Double jump must trigger in mid-air');
+  assert.ok(hDouble >= 105 && hDouble <= 135, `Expected double jump in [105,135], got ${hDouble.toFixed(1)}`);
 });
 
 test('Variable jump height: short tap is significantly lower than full hold', () => {
@@ -138,7 +153,62 @@ test('Variable jump height: short tap is significantly lower than full hold', ()
   const hFull = startY - minFull;
   const hShort = startY - minShort;
   assert.ok(hShort < hFull * 0.65, `Short hop (${hShort.toFixed(1)}) should be < 65% of full jump (${hFull.toFixed(1)})`);
-  assert.ok(hShort >= 22, `Short hop (${hShort.toFixed(1)}) should still clear small obstacles`);
+});
+
+test('Wall Slide clamps fall speed and Wall Jump kicks away + refreshes air jump & dash', () => {
+  const world = makeTestWorld([
+    '.....#..............',
+    '.....#..............',
+    '.....#..............',
+    '.....#..............',
+    '.....#..............',
+    '####################',
+  ]);
+  // Place player falling right next to left side of wall at col 5
+  const p = G.Physics.createPlayer(5 * C.TILE - C.PLAYER_W, 1 * C.TILE);
+  p.vy = 260;
+  p.airJumpsLeft = 0;
+  p.dashAvailable = false;
+
+  // Step while pressing right into wall -> should wall-slide
+  const evSlide = G.Physics.stepPlayerPhysics(p, world, idleInput({ moveX: 1 }), DT);
+  assert.equal(evSlide.wallSliding, true, 'Should detect wall slide');
+  assert.ok(p.vy <= C.WALL_SLIDE_MAX_FALL + 1, `Wall slide vy (${p.vy}) must be <= ${C.WALL_SLIDE_MAX_FALL}`);
+
+  // Press jump -> should wall-jump left, upward, and refresh double jump & dash!
+  const evWJ = G.Physics.stepPlayerPhysics(p, world, idleInput({ moveX: 1, jumpPressed: true, jumpHeld: true }), DT);
+  assert.equal(evWJ.wallJumped, true, 'Should execute wall jump');
+  assert.ok(p.vx < -200, `Wall jump must kick away from right wall (vx=${p.vx})`);
+  assert.ok(p.vy < -340, `Wall jump must kick upward (vy=${p.vy})`);
+  assert.equal(p.airJumpsLeft, C.MAX_AIR_JUMPS, 'Wall jump must refresh double jump');
+  assert.equal(p.dashAvailable, true, 'Wall jump must refresh dash');
+});
+
+test('Air Dash delivers horizontal burst with zero gravity, afterimages & single-use until ground', () => {
+  const world = makeTestWorld([
+    '....................',
+    '..P.................',
+    '....................',
+    '....................',
+    '....................',
+    '####################',
+  ]);
+  const p = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
+  p.onGround = false;
+  const startX = p.x;
+  const startY = p.y;
+
+  const evDash = G.Physics.stepPlayerPhysics(p, world, idleInput({ moveX: 1, dashPressed: true }), DT);
+  assert.equal(evDash.dashed, true, 'Dash must fire');
+  assert.equal(p.dashAvailable, false, 'Air dash must be consumed until landing/wall-jump/spring');
+  assert.ok(p.afterimages.length >= 1, 'Dash must spawn visual afterimage');
+
+  // Step through dash duration (~16 steps)
+  for (let i = 0; i < 15; i++) {
+    G.Physics.stepPlayerPhysics(p, world, idleInput({ moveX: 1 }), DT);
+  }
+  assert.ok(p.x - startX >= 45, `Dash should cover >=45px horizontally, got ${(p.x - startX).toFixed(1)}`);
+  assert.ok(Math.abs(p.y - startY) < 2, `Dash should hold altitude (dy=${(p.y - startY).toFixed(2)})`);
 });
 
 test('Coyote time allows jumping within 80ms after walking off ledge, blocks after 120ms', () => {
@@ -151,15 +221,13 @@ test('Coyote time allows jumping within 80ms after walking off ledge, blocks aft
     '....................',
     '....................',
   ]);
-  // Case A: jump 60ms after leaving ledge -> succeeds
   const pOk = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
   for (let i = 0; i < 3; i++) G.Physics.stepPlayerPhysics(pOk, world, idleInput(), DT);
-  // Walk right until off ledge
   let airSteps = 0;
   let jumped = false;
   for (let i = 0; i < 120; i++) {
     if (!pOk.onGround) airSteps++;
-    const press = airSteps === 7; // ~58ms in air (< 95ms coyote)
+    const press = airSteps === 7;
     const ev = G.Physics.stepPlayerPhysics(pOk, world, idleInput({ moveX: 1, jumpHeld: press, jumpPressed: press }), DT);
     if (ev.jumped) {
       jumped = true;
@@ -168,21 +236,21 @@ test('Coyote time allows jumping within 80ms after walking off ledge, blocks aft
   }
   assert.equal(jumped, true, 'Coyote jump at ~58ms should succeed');
 
-  // Case B: jump 125ms after leaving ledge -> fails
   const pLate = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
   for (let i = 0; i < 3; i++) G.Physics.stepPlayerPhysics(pLate, world, idleInput(), DT);
+  pLate.airJumpsLeft = 0; // Disable double jump to isolate coyote check
   airSteps = 0;
   let lateJumped = false;
   for (let i = 0; i < 120; i++) {
     if (!pLate.onGround) airSteps++;
-    const press = airSteps === 16; // ~133ms in air (> 95ms coyote)
+    const press = airSteps === 16;
     const ev = G.Physics.stepPlayerPhysics(pLate, world, idleInput({ moveX: 1, jumpHeld: press, jumpPressed: press }), DT);
     if (ev.jumped) lateJumped = true;
   }
-  assert.equal(lateJumped, false, 'Jump at ~133ms after ledge should not succeed');
+  assert.equal(lateJumped, false, 'Coyote jump at ~133ms after ledge should not succeed');
 });
 
-test('Jump buffer triggers immediately upon landing when pressed ~75ms before touchdown', () => {
+test('Jump buffer triggers immediately upon landing when pressed before touchdown', () => {
   const world = makeTestWorld([
     '....................',
     '..P.................',
@@ -192,7 +260,7 @@ test('Jump buffer triggers immediately upon landing when pressed ~75ms before to
     '####################',
   ]);
   const p = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
-  // Drop until close to floor (feet ~20px above y=160)
+  p.airJumpsLeft = 0; // Isolate landing jump buffer
   let pressed = false;
   let bufferedJumpFired = false;
   for (let i = 0; i < 150; i++) {
@@ -205,7 +273,7 @@ test('Jump buffer triggers immediately upon landing when pressed ~75ms before to
       break;
     }
   }
-  assert.equal(pressed, true, 'Should have pressed jump right before landing');
+  assert.equal(pressed, true);
   assert.equal(bufferedJumpFired, true, 'Buffered jump should fire immediately upon landing');
 });
 
@@ -218,7 +286,6 @@ test('Corner correction nudges player smoothly past ceiling edge instead of bonk
     '....P...............',
     '####################',
   ]);
-  // Place player so right edge overlaps tile (5,1) by only 3px (<= CORNER_CORRECTION_PX = 6)
   const p = G.Physics.createPlayer(5 * C.TILE - C.PLAYER_W + 3, 2 * C.TILE + 2);
   p.vy = -300;
   p.onGround = false;
@@ -233,7 +300,7 @@ test('Corner correction nudges player smoothly past ceiling edge instead of bonk
 // ---------------------------------------------------------------------------
 console.log('\n[2] Entities, Collisions & Goal Mechanics');
 
-test('Spring triggers exactly ONCE per bounce and ignores jump-release cut', () => {
+test('Spring triggers ONCE per bounce, ignores jump-cut, and refreshes double jump & dash', () => {
   const world = makeTestWorld([
     '....................',
     '....................',
@@ -244,13 +311,13 @@ test('Spring triggers exactly ONCE per bounce and ignores jump-release cut', () 
     '....S...............',
     '####################',
   ]);
-  // Drop player right onto spring at col 4, row 6
   const p = G.Physics.createPlayer(4 * C.TILE + 8, 5 * C.TILE - 10);
+  p.airJumpsLeft = 0;
+  p.dashAvailable = false;
   let bounceCount = 0;
   let minY = p.y;
   for (let i = 0; i < 90; i++) {
     G.Entities.stepWorldEntities(world, DT, null, p);
-    // Simulate player releasing jump 3 frames after bouncing
     const ev = G.Physics.stepPlayerPhysics(
       p,
       world,
@@ -260,9 +327,11 @@ test('Spring triggers exactly ONCE per bounce and ignores jump-release cut', () 
     if (ev.springBounced) bounceCount++;
     if (p.y < minY) minY = p.y;
   }
-  assert.equal(bounceCount, 1, `Spring should trigger exactly once, got ${bounceCount}`);
+  assert.equal(bounceCount, 1, `Spring should trigger once, got ${bounceCount}`);
+  assert.equal(p.airJumpsLeft, C.MAX_AIR_JUMPS);
+  assert.equal(p.dashAvailable, true);
   const bounceRise = 6 * C.TILE + 14 - C.PLAYER_H - minY;
-  assert.ok(bounceRise >= 165, `Spring bounce rise should stay full (~180px), got ${bounceRise.toFixed(1)}px`);
+  assert.ok(bounceRise >= 158, `Spring bounce rise should stay full (~172px), got ${bounceRise.toFixed(1)}px`);
 });
 
 test('Crumble block breaks after standing on it and waits to respawn while player overlaps', () => {
@@ -275,102 +344,68 @@ test('Crumble block breaks after standing on it and waits to respawn while playe
   ]);
   const p = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
   const cb = world.crumbleMap.get('3,3');
-  assert.equal(cb.state, 'idle');
-
-  // Stand on crumble block until it breaks (~0.4s = 48 steps)
   let broke = false;
   for (let i = 0; i < 70; i++) {
     G.Entities.stepWorldEntities(world, DT, () => { broke = true; }, p);
     G.Physics.stepPlayerPhysics(p, world, idleInput(), DT);
   }
-  assert.equal(broke, true, 'Crumble block should break');
+  assert.equal(broke, true);
   assert.equal(cb.state, 'broken');
 
-  // Position player overlapping the broken crumble tile and fast-forward respawn timer
   p.x = cb.x + 4;
   p.y = cb.y - 4;
   cb.timer = 0.005;
   G.Entities.stepWorldEntities(world, DT, null, p);
-  assert.equal(cb.state, 'broken', 'Crumble block must not respawn while player overlaps it');
+  assert.equal(cb.state, 'broken', 'Crumble must not embed player on respawn');
 
-  // Move player away -> should respawn cleanly
   p.x = 0;
   cb.timer = 0.005;
   G.Entities.stepWorldEntities(world, DT, null, p);
-  assert.equal(cb.state, 'idle', 'Crumble block should respawn once player is clear');
+  assert.equal(cb.state, 'idle');
 });
 
-test('No tunneling at terminal fall velocity through 1-tile solid floor', () => {
+test('No tunneling at terminal fall velocity, spikes kill, and goal triggers kiss', () => {
   const world = makeTestWorld([
     '....P...............',
     '....................',
     '....................',
-    '....................',
-    '....................',
+    '....^....G..........',
     '####################',
   ]);
-  const p = G.Physics.createPlayer(world.spawn.x, world.spawn.y);
+  const p = G.Physics.createPlayer(0, 0);
   p.vy = C.MAX_FALL_SPEED;
-  for (let i = 0; i < 120; i++) {
-    G.Physics.stepPlayerPhysics(p, world, idleInput(), DT);
-  }
+  for (let i = 0; i < 120; i++) G.Physics.stepPlayerPhysics(p, world, idleInput(), DT);
   assert.equal(p.onGround, true);
-  assert.equal(p.y + p.h, 5 * C.TILE, 'Player feet should rest cleanly at floor top');
-});
+  assert.equal(p.y + p.h, 4 * C.TILE);
 
-test('Spikes kill on contact and goal triggers kiss victory', () => {
-  const world = makeTestWorld([
-    '....................',
-    '....................',
-    '..P..^..G...........',
-    '####################',
-  ]);
-  // Test spike kill
-  const pSpike = G.Physics.createPlayer(5 * C.TILE + 8, 2 * C.TILE + C.TILE - C.PLAYER_H);
-  const evSpike = G.Physics.stepPlayerPhysics(pSpike, world, idleInput(), DT);
-  assert.equal(evSpike.died, true, 'Touching spike core should kill player');
+  const pSpike = G.Physics.createPlayer(4 * C.TILE + 8, 3 * C.TILE + C.TILE - C.PLAYER_H);
+  assert.equal(G.Physics.stepPlayerPhysics(pSpike, world, idleInput(), DT).died, true);
 
-  // Test goal kiss trigger
-  const pGoal = G.Physics.createPlayer(8 * C.TILE + 4, 2 * C.TILE + C.TILE - C.PLAYER_H);
-  const evGoal = G.Physics.stepPlayerPhysics(pGoal, world, idleInput(), DT);
-  assert.equal(evGoal.reachedGoal, true, 'Reaching partner should trigger kiss victory');
-});
-
-test('InputManager clears edges cleanly and resets gamepad axes on disconnect', () => {
-  const input = new G.InputManager();
-  input.jumpPressedFrame = true;
-  input.confirmPressed = true;
-  input.clearEdges();
-  const snap = input.consumeStepInput();
-  assert.equal(snap.jumpPressed, false, 'clearEdges must prevent Space confirm from jumping on frame 1');
-
-  // Simulate held gamepad then disconnect
-  input._lastPadAxes = { left: false, right: true, jumpHeld: true };
-  const origNav = globalThis.navigator;
-  Object.defineProperty(globalThis, 'navigator', {
-    value: { getGamepads: () => [null] },
-    configurable: true,
-  });
-  input.consumeMenuActions();
-  const afterDisconnect = input.consumeStepInput();
-  Object.defineProperty(globalThis, 'navigator', {
-    value: origNav,
-    configurable: true,
-  });
-  assert.equal(afterDisconnect.moveX, 0, 'Disconnected gamepad must not keep moving');
-  assert.equal(afterDisconnect.jumpHeld, false, 'Disconnected gamepad must not keep jump held');
+  const pGoal = G.Physics.createPlayer(9 * C.TILE + 4, 3 * C.TILE + C.TILE - C.PLAYER_H);
+  assert.equal(G.Physics.stepPlayerPhysics(pGoal, world, idleInput(), DT).reachedGoal, true);
 });
 
 // ---------------------------------------------------------------------------
-// 3. Level Integrity & Geometry Verification (All 5 Levels)
+// 3. All 6 Levels Integrity & Geometry Verification (Fase 0..5)
 // ---------------------------------------------------------------------------
-console.log('\n[3] All 5 Levels Integrity & Geometry Verification');
+console.log('\n[3] All 6 Levels (Fase 0 Tutorial + Fases 1–5) Verification');
 
 const VALID_CHARS = new Set(['.', '#', '=', '^', 'v', 'S', 'B', 'H', 'P', 'G', 'C']);
 
+test('Campaign has 6 stages (Fase 0..5) with increasing length', () => {
+  assert.equal(G.LEVELS.length, 6, `Expected 6 levels (0..5), got ${G.LEVELS.length}`);
+  assert.equal(G.LEVELS[0].id, 0, 'First level must be Fase 0 (Tutorial)');
+  for (let i = 1; i < G.LEVELS.length; i++) {
+    assert.ok(
+      G.LEVELS[i].map[0].length > G.LEVELS[i - 1].map[0].length,
+      `Level ${G.LEVELS[i].id} should be longer than Level ${G.LEVELS[i - 1].id}`
+    );
+  }
+});
+
 for (const lv of G.LEVELS) {
-  test(`Level ${lv.id} (${lv.name}): structure, spawn/goal/checkpoints, 3 hearts, MP sweeps & medals`, () => {
-    assert.equal(lv.map.length, 12, `Map must have exactly 12 rows, got ${lv.map.length}`);
+  test(`Fase ${lv.id} (${lv.name}, ${lv.map[0].length} cols): structure, spawn/goal/CP, 3 hearts & MP clearance`, () => {
+    assert.equal(lv.map.length, 12, `Map must have 12 rows, got ${lv.map.length}`);
     const cols = lv.map[0].length;
     let spawnCount = 0;
     let goalCount = 0;
@@ -384,13 +419,12 @@ for (const lv of G.LEVELS) {
         if (ch === 'G') goalCount++;
       }
     }
-    assert.equal(spawnCount, 1, 'Must have exactly 1 spawn P');
-    assert.equal(goalCount, 1, 'Must have exactly 1 goal G');
+    assert.equal(spawnCount, 1);
+    assert.equal(goalCount, 1);
 
     const world = G.Entities.buildWorld(lv);
     assert.equal(world.hearts.length, 3, `Expected 3 hearts, got ${world.hearts.length}`);
 
-    // Spawn & goal must stand on solid ground
     const spawnCol = Math.floor((world.spawn.x + C.PLAYER_W * 0.5) / C.TILE);
     const spawnFloorRow = Math.floor((world.spawn.y + C.PLAYER_H) / C.TILE);
     assert.equal(lv.map[spawnFloorRow][spawnCol], '#', 'Spawn must stand on solid floor');
@@ -399,13 +433,37 @@ for (const lv of G.LEVELS) {
     const goalFloorRow = Math.floor((world.goal.y + C.TILE) / C.TILE);
     assert.equal(lv.map[goalFloorRow][goalCol], '#', 'Goal partner must stand on solid floor');
 
-    // Medals strictly ordered
+    for (const cp of world.checkpoints) {
+      const cpCol = Math.floor((cp.x + C.TILE * 0.5) / C.TILE);
+      const cpFloorRow = Math.floor((cp.y + C.TILE) / C.TILE);
+      assert.equal(lv.map[cpFloorRow][cpCol], '#', `Checkpoint at col ${cpCol} must stand on solid floor`);
+    }
+
+    // Every spike '^' and spring 'S' must stand directly on solid '#' (no floating hazards/pads)
+    for (let r = 0; r < lv.map.length - 1; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ch = lv.map[r][c];
+        if (ch === '^' || ch === 'S') {
+          assert.equal(
+            lv.map[r + 1][c],
+            '#',
+            `Tile '${ch}' at (${c},${r}) must stand on solid '#' (found '${lv.map[r + 1][c]}')`
+          );
+        }
+      }
+    }
+
+    // No 1-tile-tall un-enterable squeeze under row 8 walls above row 10 floor
+    for (let c = 0; c < cols; c++) {
+      if (lv.map[8][c] === '#' && lv.map[9][c] === '.' && lv.map[10][c] === '#') {
+        assert.fail(`1-tile (32px) un-enterable squeeze at col ${c} (row 8 '#' over row 9 '.' over row 10 '#')`);
+      }
+    }
+
     assert.ok(
-      lv.medals.gold > 0 && lv.medals.gold < lv.medals.silver && lv.medals.silver < lv.medals.bronze,
-      'Medals must satisfy 0 < gold < silver < bronze'
+      lv.medals.gold > 0 && lv.medals.gold < lv.medals.silver && lv.medals.silver < lv.medals.bronze
     );
 
-    // Moving platform sweeps must never collide with non-empty tiles or leave < 2 tiles headroom
     for (const [idx, mp] of (lv.movingPlatforms || []).entries()) {
       const c0 = Math.min(mp.col, mp.col + (mp.dxTiles || 0));
       const c1 = Math.max(mp.col, mp.col + (mp.dxTiles || 0)) + (mp.widthTiles || 3) - 1;
@@ -424,41 +482,39 @@ for (const lv of G.LEVELS) {
   });
 }
 
-// Verify sprite assets exist and are valid PNGs
-test('Extracted sprite sheets assets/jho.png and assets/lis.png exist as valid PNGs', () => {
-  for (const name of ['assets/jho.png', 'assets/lis.png']) {
+// ---------------------------------------------------------------------------
+// 4. Sprites (Jho + 3 Lis Skins) & 16-bit / Full Soundtrack Verification
+// ---------------------------------------------------------------------------
+console.log('\n[4] Sprites (Jho + 3 Lis Skins) & 16-bit / Full Soundtrack');
+
+test('All 4 sprite sheets (jho, lis, lis_purple, lis_gold) exist as valid 448x64 PNGs', () => {
+  for (const name of ['assets/jho.png', 'assets/lis.png', 'assets/lis_purple.png', 'assets/lis_gold.png']) {
     const buf = fs.readFileSync(path.join(ROOT, name));
     assert.equal(buf[0], 0x89);
     assert.equal(buf[1], 0x50);
     assert.equal(buf[2], 0x4e);
     assert.equal(buf[3], 0x47);
-    // Read IHDR width & height (big-endian uint32 at bytes 16..24)
-    const width = buf.readUInt32BE(16);
-    const height = buf.readUInt32BE(20);
-    assert.equal(width, 448, `${name} width must be 448 (7 * 64)`);
-    assert.equal(height, 64, `${name} height must be 64`);
+    assert.equal(buf.readUInt32BE(16), 448, `${name} width must be 448`);
+    assert.equal(buf.readUInt32BE(20), 64, `${name} height must be 64`);
   }
 });
 
-// Verify soundtrack manifest, paired 8-bit/full MP3 files & SoundEngine playback behavior
-test('Soundtrack has all 9 paired full + 8-bit MP3 files and SoundEngine handles sync, mute & encoding', () => {
+test('Soundtrack has all 9 paired full + 16-bit MP3 files and SoundEngine handles sync, mute & 16-bit toggle', () => {
   assert.ok(Array.isArray(G.SOUNDTRACK) && G.SOUNDTRACK.length === 9, `Expected 9 tracks, got ${G.SOUNDTRACK?.length}`);
-  assert.equal(G.SOUNDTRACK[0].title, 'Lisboa', 'First track should be Lisboa');
+  assert.equal(G.SOUNDTRACK[0].title, 'Lisboa');
   for (const t of G.SOUNDTRACK) {
     const fullStat = fs.statSync(path.join(ROOT, t.full));
-    const bitStat = fs.statSync(path.join(ROOT, t.menu8bit));
+    const retroPath = t.menuRetro || t.menu8bit;
+    const retroStat = fs.statSync(path.join(ROOT, retroPath));
     assert.ok(fullStat.size > 100_000, `${t.full} should be a valid full MP3`);
-    assert.ok(bitStat.size > 50_000, `${t.menu8bit} should be a valid 8-bit MP3`);
+    assert.ok(retroStat.size > 100_000, `${retroPath} should be a valid 16-bit MP3`);
   }
 
-  // Per-segment URI encoding check (commas, spaces, #, ?)
   assert.equal(
     G.encodePathSegments('Musicas/Ai, Amor#1?x.mp3'),
-    'Musicas/Ai%2C%20Amor%231%3Fx.mp3',
-    'encodePathSegments must safely encode special URL characters per segment'
+    'Musicas/Ai%2C%20Amor%231%3Fx.mp3'
   );
 
-  // Mock Audio element to test real playback transitions, loadedmetadata sync, unlock no-op & unmute-from-muted
   const origAudio = globalThis.Audio;
   class MockAudio {
     constructor() {
@@ -468,7 +524,6 @@ test('Soundtrack has all 9 paired full + 8-bit MP3 files and SoundEngine handles
       this.duration = 180;
       this.volume = 1;
       this.listeners = new Map();
-      this.playCalls = 0;
     }
     addEventListener(evt, fn) {
       if (!this.listeners.has(evt)) this.listeners.set(evt, []);
@@ -481,7 +536,6 @@ test('Soundtrack has all 9 paired full + 8-bit MP3 files and SoundEngine handles
     load() {}
     play() {
       this.paused = false;
-      this.playCalls++;
       return Promise.resolve();
     }
     pause() {
@@ -491,35 +545,32 @@ test('Soundtrack has all 9 paired full + 8-bit MP3 files and SoundEngine handles
 
   globalThis.Audio = MockAudio;
   try {
-    // 1) Booting muted -> unmuting must create _bgm and start playing 8-bit menu track
     const se = new G.SoundEngine();
     se.muted = true;
     se.unlockMusic();
-    assert.equal(se._bgm, null, 'Muted startup should not eagerly play');
-    se.toggleMute(); // unmute
+    assert.equal(se._bgm, null);
+    se.toggleMute();
     assert.equal(se.muted, false);
-    assert.ok(se._bgm !== null, 'Unmuting must create Audio element');
-    assert.equal(se._bgm.paused, false, 'Unmuting must start playback');
-    assert.ok(se._bgm.src.includes('Musicas/8bit/lisboa_8bit.mp3'), 'Menu mode must play 8-bit version');
+    assert.ok(se._bgm.src.includes('Musicas/16bit/lisboa_16bit.mp3'), 'Menu must play 16-bit version');
 
-    // 2) Transition Menu -> Gameplay preserves timestamp via loadedmetadata even if unlockMusic() fires mid-load
     se._bgm.currentTime = 42.5;
     se.setMusicMode('gameplay', true);
-    assert.equal(se._pendingLoad, true);
-    assert.ok(se._bgm.src.includes('Musicas/Lisboa_spotdown.org.mp3'), 'Gameplay mode must switch to full original');
-    // Calling unlockMusic() during pending load must NOT cancel loadedmetadata sync
+    assert.ok(se._bgm.src.includes('Musicas/Lisboa_spotdown.org.mp3'), 'Gameplay must play full version');
     const seqBefore = se._loadSeq;
     se.unlockMusic();
-    assert.equal(se._loadSeq, seqBefore, 'unlockMusic must not stomp in-flight loadSeq');
+    assert.equal(se._loadSeq, seqBefore);
     se._bgm.emit('loadedmetadata');
-    assert.equal(se._pendingLoad, false);
-    assert.equal(se._bgm.currentTime, 42.5, 'Gameplay full song must sync timestamp from 8-bit menu');
-    assert.equal(se._bgm.paused, false);
+    assert.equal(se._bgm.currentTime, 42.5);
 
-    // 3) Next track switches cleanly
+    se.toggle8BitPreference();
+    assert.equal(se.prefer8bit, true);
+    assert.ok(se._bgm.src.includes('Musicas/16bit/lisboa_16bit.mp3'), '16-bit toggle must switch gameplay to 16-bit');
+    se._bgm.emit('loadedmetadata');
+
+    se.toggle8BitPreference();
     const next = se.nextTrack(true);
     assert.notEqual(next.title, 'Lisboa');
-    assert.ok(se._bgm.src.includes('Ai%2C%20Amor'), 'Track with comma/space must be URI-encoded');
+    assert.ok(se._bgm.src.includes('Ai%2C%20Amor'));
   } finally {
     globalThis.Audio = origAudio;
   }

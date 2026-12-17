@@ -6,12 +6,12 @@
     name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
   />
-  <meta name="theme-color" content="#ff4d8d" />
+  <meta name="theme-color" content="#9333ea" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Lis The Game" />
-  <title>Lis The Game — Speedrun 2D</title>
+  <title>Lis The Game — Speedrun Parkour 2D</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
@@ -30,7 +30,7 @@
             <h1>LIS THE GAME</h1>
             <span class="title-heart" aria-hidden="true">♥</span>
           </div>
-          <p class="tagline" id="menu-tagline">Escolha seu personagem e corra para dar o beijo no menor tempo!</p>
+          <p class="tagline" id="menu-tagline">Parkour 2D speedrun: Pulo Duplo, Wall Jump e Dash até o beijo!</p>
 
           <div class="char-select" role="radiogroup" aria-label="Selecionar personagem">
             <button type="button" class="char-btn active" id="btn-char-jho" data-char="jho">
@@ -39,33 +39,42 @@
               <span class="char-goal">Meta: beijar a Lis</span>
             </button>
             <button type="button" class="char-btn" id="btn-char-lis" data-char="lis">
-              <span class="sprite-preview sprite-lis"></span>
+              <span class="sprite-preview sprite-lis" id="menu-lis-preview"></span>
               <span class="char-name">Lis</span>
               <span class="char-goal">Meta: beijar o Jho</span>
             </button>
           </div>
 
+          <!-- Seletor de Skin do Cabelo da Lis -->
+          <div class="skin-bar" role="radiogroup" aria-label="Skin da Lis">
+            <span class="skin-label">Cabelo da Lis:</span>
+            <button type="button" class="skin-chip active" data-skin="default">Original</button>
+            <button type="button" class="skin-chip" data-skin="purple">💜 Roxo</button>
+            <button type="button" class="skin-chip" data-skin="gold">✨ Mechas Douradas</button>
+          </div>
+
           <div class="level-grid" id="level-grid" aria-label="Selecionar fase"></div>
 
           <div class="menu-actions">
-            <button type="button" class="btn-primary" id="btn-play">▶ JOGAR FASE 1</button>
+            <button type="button" class="btn-primary" id="btn-play">▶ JOGAR FASE 0</button>
             <button type="button" class="btn-ghost" id="btn-mute-menu">🔊 Som: Ligado</button>
             <button type="button" class="btn-ghost hidden" id="btn-fullscreen">⛶ Tela Cheia</button>
           </div>
 
           <div class="music-bar" id="music-bar">
-            <span class="music-now" id="menu-track-label">♪ 8-bit: Lisboa</span>
+            <span class="music-now" id="menu-track-label">♪ 16-bit: Lisboa</span>
             <div class="music-btns">
+              <button type="button" class="btn-ghost btn-tiny" id="btn-toggle-8bit" title="Alternar música do gameplay entre Original e 16-bit">🎮 Jogo: Original</button>
               <button type="button" class="btn-ghost btn-tiny" id="btn-prev-track" aria-label="Música anterior">⏮</button>
               <button type="button" class="btn-ghost btn-tiny" id="btn-next-track" aria-label="Próxima música">⏭</button>
             </div>
           </div>
 
           <div class="controls-bar">
-            <span><kbd>←</kbd><kbd>→</kbd> ou <kbd>A</kbd><kbd>D</kbd> Mover</span>
-            <span><kbd>Espaço</kbd> / <kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Z</kbd> Pular</span>
-            <span><kbd>R</kbd> Reinício instantâneo</span>
-            <span><kbd>Esc</kbd> Pausar</span>
+            <span><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Mover</span>
+            <span><kbd>Espaço</kbd> / <kbd>W</kbd> / <kbd>↑</kbd> Pular (2x + Parede)</span>
+            <span><kbd>Shift</kbd> / <kbd>X</kbd> Dash</span>
+            <span><kbd>R</kbd> Reset</span>
           </div>
         </div>
       </section>
@@ -79,6 +88,7 @@
           <div class="modal-buttons">
             <button type="button" class="btn-primary" id="btn-resume">Continuar</button>
             <button type="button" class="btn-secondary" id="btn-restart-pause">Reiniciar [R]</button>
+            <button type="button" class="btn-ghost" id="btn-toggle-8bit-pause">🎵 Modo: Original</button>
             <button type="button" class="btn-ghost" id="btn-next-track-pause">⏭ Trocar Música</button>
             <button type="button" class="btn-ghost" id="btn-menu-pause">Menu Principal</button>
           </div>
@@ -89,7 +99,7 @@
       <section class="overlay hidden" id="overlay-victory">
         <div class="modal-card victory-card">
           <div class="badge-row">
-            <span class="victory-tag">♥ BEIJO CONQUISTADO! ♥</span>
+            <span class="victory-tag">💜 BEIJO CONQUISTADO! 💜</span>
             <span class="pb-badge hidden" id="victory-pb-badge">NOVO RECORDE!</span>
           </div>
           <h2 id="victory-title">Fase Concluída</h2>
@@ -122,12 +132,12 @@
       <!-- Fim da Campanha -->
       <section class="overlay hidden" id="overlay-campaign">
         <div class="modal-card victory-card">
-          <span class="victory-tag">♥ TODOS OS BEIJOS CONQUISTADOS! ♥</span>
+          <span class="victory-tag">💜 TODOS OS BEIJOS CONQUISTADOS! 💜</span>
           <h2>CAMPANHA COMPLETA</h2>
           <div class="couple-preview">
             <span class="sprite-preview sprite-jho celebrate"></span>
             <span class="big-heart">♥</span>
-            <span class="sprite-preview sprite-lis celebrate"></span>
+            <span class="sprite-preview sprite-lis celebrate" id="campaign-lis-preview"></span>
           </div>
           <p class="campaign-summary" id="campaign-summary"></p>
           <div class="modal-buttons">
@@ -156,6 +166,7 @@
             <button type="button" class="touch-btn touch-dir" id="touch-right" aria-label="Direita">▶</button>
           </div>
           <div class="touch-action-group">
+            <button type="button" class="touch-btn touch-dash" id="touch-dash" aria-label="Dash">⚡</button>
             <button type="button" class="touch-btn touch-jump" id="touch-jump" aria-label="Pular">▲</button>
           </div>
         </div>

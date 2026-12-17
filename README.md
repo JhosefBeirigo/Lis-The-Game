@@ -1,50 +1,56 @@
 # Lis The Game ♥
 
-Jogo de plataforma 2D por fases focado em **speedrun** e jogabilidade responsiva, para **Web (navegador)** e **Android (PWA + APK nativo via Capacitor)**.
+Jogo de plataforma 2D parkour & **speedrun** por fases, para **Web (navegador)** e **Android (PWA + APK nativo via Capacitor)**.
 
-Escolha jogar como **Jho** ou **Lis**, atravesse os obstáculos o mais rápido possível e chegue ao final de cada fase para **dar um beijo** no seu par!
+Escolha jogar como **Jho** ou **Lis** (com skins de cabelo **Original**, **Roxo** ou **Mechas Douradas**), domine o **Pulo Duplo**, **Wall Jump** e **Dash**, atravesse 6 fases com cenários únicos e chegue ao final para **dar um beijo** no seu par!
 
-## Jogar Online (Web & Celular)
+## Jogar Online & Localmente
 
-- **GitHub Pages**: `https://jhosefbeirigo.github.io/Lis-The-Game/`
 - **Localmente**: abra `index.html` no navegador ou rode:
   ```bash
   python3 -m http.server 8000
   ```
+- **GitHub Pages**: `https://jhosefbeirigo.github.io/Lis-The-Game/` (disponível se o repositório estiver público com Pages ativado).
 
 ## Versão Android (APK Nativo & PWA)
 
 1. **Baixar o APK pronto (mais rápido)**:
    - Acesse a aba **Actions** no repositório GitHub → workflow **Build Android APK** → baixe o artefato **`Lis-The-Game-Android-APK`** (`Lis-The-Game-Android.apk`) e instale no Android.
-2. **Instalar como PWA pelo navegador Android**:
-   - Abra o link do GitHub Pages no Chrome do Android → menu `⋮` → **Adicionar à tela inicial / Instalar aplicativo**.
-3. **Compilar APK localmente (requer Node 20 + Java 17 + Android SDK)**:
+2. **Compilar APK localmente (requer Node 20 + Java 17 + Android SDK + Python 3 + Pillow)**:
    ```bash
    npm install
    npm run android:init
    npm run android:apk
    ```
 
-## Trilha Sonora (8 bits no Menu + Original no Gameplay)
+## Trilha Sonora (16-bit Instrumental no Menu + Original no Gameplay)
 
-- **Menu**: toca automaticamente a versão **8 bits retrô** (`Musicas/8bit/`) das 9 músicas do projeto.
-- **Gameplay**: transiciona suavemente para a **música na íntegra** (`Musicas/`) sincronizada no mesmo ponto.
-- Para adicionar novas músicas em `Musicas/` e gerar suas versões 8 bits automaticamente:
+- **Menu**: toca automaticamente a versão **16-bit instrumental (sem voz)** (`Musicas/16bit/`) das 9 músicas do projeto.
+- **Gameplay**: toca a **música na íntegra** (`Musicas/`), ou a versão **16-bit instrumental** se você ativar o botão **🎮 Jogo: 16-bit** no menu ou na pausa.
+- Para adicionar novas músicas em `Musicas/` e gerar suas versões 16-bit instrumentais automaticamente:
   ```bash
-  python3 tools/generate_8bit_music.py
+  python3 tools/generate_16bit_music.py
   ```
+
+## Fases & Progressão
+
+- **Fase 0 — Tutorial: Primeiros Passos** (*Jardim do Entardecer*): ensina Pulo Duplo, Dash, Wall Jump, Molas e Blocos Quebradiços com placas no cenário.
+- **Fase 1 — Jardim das Alturas** (*Parque* — Fácil): reforço das mecânicas.
+- **Fase 2 — Telhados do Entardecer** (*Em cima de prédios* — Médio): parkour sobre prédios e torres.
+- **Fase 3 — Arranha-Céus Neon** (*Em cima de prédios à noite* — Difícil): vãos largos, torres altas e drones.
+- **Fase 4 — Castelo Violeta** (*Castelo Gótico* — Muito Difícil): muralhas estreitas e serras rápidas.
+- **Fase 5 — Torre das Estrelas** (*Observatório sob Aurora* — Extremo): maratona final de parkour.
 
 ## Controles
 
 | Ação | Teclado | Android / Touch |
 | --- | --- | --- |
 | Mover | `←` `→` ou `A` `D` | D-pad deslizável à esquerda (`◀` `▶`) |
-| Pular (altura variável) | `Espaço`, `W`, `↑` ou `Z` | Botão `▲` à direita (multi-touch independente) |
+| Pular / Pulo Duplo / Wall Jump | `Espaço`, `W`, `↑` ou `Z` | Botão `▲` à direita |
+| Dash (rastro preto pro Jho / roxo pra Lis) | `Shift`, `X`, `J` ou `L` | Botão `⚡` ao lado do Pulo |
 | Reinício instantâneo | `R` | Botão `↺` no topo direito |
-| Pausar / Trocar música | `Esc` ou `P` | Botão `❚❚` no topo direito |
+| Pausar / Trocar música / 16-bit | `Esc` ou `P` | Botão `❚❚` no topo direito |
 | Ligar / desligar som | `M` | Botão de som no menu |
-
-Também suporta controles Bluetooth/USB (Gamepad).
 
 ## Testes Automatizados
 
