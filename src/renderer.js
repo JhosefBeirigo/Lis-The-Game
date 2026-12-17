@@ -20,6 +20,7 @@
       this.tileset = tilesetRenderer;
       this.camX = 0;
       this.camY = 0;
+      this.lookAheadX = 0;
 
       // Deterministic star positions for starry themes
       this.stars = [];
@@ -35,7 +36,8 @@
 
     snapCamera(player, world) {
       const C = G.CONSTANTS;
-      const targetX = player.x + player.w * 0.5 - C.VIEW_W * 0.42;
+      this.lookAheadX = 0;
+      const targetX = player.x + player.w * 0.5 - C.VIEW_W * 0.46;
       const targetY = player.y + player.h * 0.5 - C.VIEW_H * 0.58;
       this.camX = Math.max(0, Math.min(Math.max(0, world.width - C.VIEW_W), targetX));
       this.camY = Math.max(0, Math.min(Math.max(0, world.height - C.VIEW_H), targetY));
@@ -43,17 +45,27 @@
 
     updateCamera(player, world, dt) {
       const C = G.CONSTANTS;
-      const lookAhead = player.facing * 46;
-      const targetX = player.x + player.w * 0.5 + lookAhead - C.VIEW_W * 0.46;
+      // Keep camera centered during wall-slide/wall-jump so chimney climbing never whips left/right
+      const onWallParkour =
+        player.isWallSliding || player.wallJumpLockTimer > 0 || player.wallJumpAnimTimer > 0;
+      let desiredLookAhead = 0;
+      if (!onWallParkour && Math.abs(player.vx) > 65) {
+        desiredLookAhead = Math.sign(player.vx) * 42;
+      }
+      const lookSmooth = 1 - Math.exp(-3.5 * dt);
+      this.lookAheadX += (desiredLookAhead - this.lookAheadX) * lookSmooth;
+
+      const targetX = player.x + player.w * 0.5 + this.lookAheadX - C.VIEW_W * 0.46;
       const targetY = player.y + player.h * 0.5 - C.VIEW_H * 0.58;
       const maxCamX = Math.max(0, world.width - C.VIEW_W);
       const maxCamY = Math.max(0, world.height - C.VIEW_H);
       const clampedX = Math.max(0, Math.min(maxCamX, targetX));
       const clampedY = Math.max(0, Math.min(maxCamY, targetY));
 
-      const smooth = 1 - Math.exp(-9.5 * dt);
-      this.camX += (clampedX - this.camX) * smooth;
-      this.camY += (clampedY - this.camY) * smooth;
+      const smoothX = 1 - Math.exp(-8.5 * dt);
+      const smoothY = 1 - Math.exp(-5.0 * dt);
+      this.camX += (clampedX - this.camX) * smoothX;
+      this.camY += (clampedY - this.camY) * smoothY;
     }
 
     render(gameState) {
@@ -75,8 +87,31 @@
       const cx = Math.round(this.camX) + shakeX;
       const cy = Math.round(this.camY) + shakeY;
 
+      const isKiss = state === C.STATE.KISS_CUTSCENE || state === C.STATE.LEVEL_COMPLETE;
+      let zoom = 1;
+      let focusX = cx + C.VIEW_W * 0.5;
+      let focusY = cy + C.VIEW_H * 0.5;
+
+      if (isKiss && world.goal) {
+        const T = C.TILE;
+        const coupleX = world.goal.x + T * 0.5 - 4;
+        const coupleY = world.goal.y + T - 30;
+        const t = Math.min(1, Math.max(0, kissTimer / 0.85));
+        // Smooth cubic ease-out into a romantic 2.35x close-up
+        const ease = 1 - Math.pow(1 - t, 3);
+        zoom = 1 + 1.35 * ease;
+        focusX = focusX + (coupleX - focusX) * ease;
+        focusY = focusY + (coupleY - focusY) * ease;
+      }
+
       ctx.save();
-      ctx.translate(-cx, -cy);
+      if (zoom > 1.001) {
+        ctx.translate(C.VIEW_W * 0.5, C.VIEW_H * 0.5);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-focusX, -focusY);
+      } else {
+        ctx.translate(-cx, -cy);
+      }
 
       this._drawTilemap(ctx, world, theme, cx, cy);
       this._drawTutorialSigns(ctx, world);
@@ -84,11 +119,15 @@
       this._drawPlayer(ctx, player, selectedChar, lisSkin, state, kissTimer);
       this._drawParticles(ctx, world);
 
-      if (state === C.STATE.KISS_CUTSCENE || state === C.STATE.LEVEL_COMPLETE) {
-        this._drawKissOverlayInWorld(ctx, world, player, selectedChar, kissTimer);
+      if (isKiss) {
+        this._drawKissOverlayInWorld(ctx, world, player, selectedChar, lisSkin, kissTimer);
       }
 
       ctx.restore();
+
+      if (isKiss) {
+        this._drawKissCinematicOverlay(ctx, kissTimer);
+      }
 
       this._drawHUD(ctx, gameState, timer, bestTime);
     }
@@ -228,12 +267,14 @@
           ctx.fillRect(sx + Math.floor(bw * 0.5) - 1, topY - 16, 4, 3);
         }
 
-        // Lit pixel apartment windows
+        // Lit pixel apartment windows (deterministic per building col/row, never screen-space!)
         ctx.fillStyle = windowColor;
         ctx.globalAlpha = withAntennas ? 0.52 : 0.28;
-        for (let wy = topY + 8; wy < H - 20; wy += 12) {
-          for (let wx = sx + 6; wx < sx + bw - 8; wx += 10) {
-            if (((seg * 7 + wx + wy) % 5) !== 0) {
+        let winRow = 0;
+        for (let wy = topY + 8; wy < H - 20; wy += 12, winRow++) {
+          let winCol = 0;
+          for (let wx = sx + 6; wx < sx + bw - 8; wx += 10, winCol++) {
+            if (Math.abs(seg * 13 + winCol * 7 + winRow * 11) % 5 !== 0) {
               ctx.fillRect(wx, wy, 4, 5);
             }
           }
@@ -433,56 +474,38 @@
 
       // Goal Partner waiting for the kiss!
       if (world.goal) {
-        let gx = world.goal.x + T * 0.5;
-        const gy = world.goal.y + T;
-        const dist = Math.hypot(player.x + player.w * 0.5 - gx, player.y + player.h - gy);
         const isKiss = state === C.STATE.KISS_CUTSCENE || state === C.STATE.LEVEL_COMPLETE;
-        const excited = isKiss || dist < 110;
+        const useCoupleSprite = isKiss && kissTimer >= 0.3 && !!this.sprites.sheets.kiss;
+        if (!useCoupleSprite) {
+          let gx = world.goal.x + T * 0.5;
+          const gy = world.goal.y + T;
+          const dist = Math.hypot(player.x + player.w * 0.5 - gx, player.y + player.h - gy);
+          const excited = isKiss || dist < 110;
 
-        // Animated Kiss Sequence for Partner:
-        // Phase 1 (0..0.38s): step slightly toward player
-        // Phase 2 (0.38..1.05s): lean in affectionately to kiss!
-        // Phase 3 (1.05s+): joyful celebration hop!
-        let leanRad = 0;
-        let hop = 0;
-        let frame = excited ? 6 : 0;
-        if (isKiss) {
-          if (kissTimer < 0.38) {
-            const p = kissTimer / 0.38;
-            gx -= p * 5;
-            frame = Math.floor(kissTimer * 10) % 2 === 0 ? 1 : 2;
-          } else if (kissTimer < 1.05) {
-            gx -= 5;
-            const k = Math.sin(Math.min(1, (kissTimer - 0.38) / 0.22) * (Math.PI * 0.5));
-            leanRad = -0.13 * k; // Lean left toward player!
-            frame = 0;
-          } else {
-            gx -= 3;
-            hop = Math.abs(Math.sin((kissTimer - 1.05) * 7.5)) * 9;
-            frame = Math.sin((kissTimer - 1.05) * 7.5) > 0.15 ? 6 : 0;
+          let leanRad = 0;
+          let hop = 0;
+          let frame = excited ? 7 : 0;
+          if (isKiss) {
+            const p = Math.min(1, kissTimer / 0.3);
+            gx -= p * 6;
+            frame = Math.floor(kissTimer * 12) % 2 === 0 ? 1 : 2;
+          } else if (excited) {
+            hop = Math.abs(Math.sin(world.time * 6)) * 4;
           }
-        } else if (excited) {
-          hop = Math.abs(Math.sin(world.time * 6)) * 4;
-        }
 
-        // Ground shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-        ctx.beginPath();
-        ctx.ellipse(gx, gy - 1, 13, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
+          // Ground shadow
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+          ctx.beginPath();
+          ctx.ellipse(gx, gy - 1, 13, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
 
-        // Floating heart beacon above partner
-        if (!isKiss) {
-          const beaconBob = Math.sin(world.time * 4.5) * 3;
-          this.tileset.drawHeartPixel(ctx, gx, gy - 60 + beaconBob, 2, '#a855f7', '#f3e8ff');
-        }
+          // Floating heart beacon above partner
+          if (!isKiss) {
+            const beaconBob = Math.sin(world.time * 4.5) * 3;
+            this.tileset.drawHeartPixel(ctx, gx, gy - 60 + beaconBob, 2, '#a855f7', '#f3e8ff');
+          }
 
-        this.sprites.drawCharacter(ctx, partnerChar, frame, gx, gy - hop, -1, 1, 1, lisSkin, leanRad);
-
-        // Cute rosy blush during kiss phase
-        if (isKiss && kissTimer >= 0.38 && kissTimer < 1.15) {
-          ctx.fillStyle = 'rgba(255, 105, 165, 0.72)';
-          ctx.fillRect(Math.round(gx - 6), Math.round(gy - 36), 3, 2);
+          this.sprites.drawCharacter(ctx, partnerChar, frame, gx, gy - hop, -1, 1, 1, lisSkin, leanRad);
         }
       }
     }
@@ -514,25 +537,28 @@
       }
 
       const isKiss = state === C.STATE.KISS_CUTSCENE || state === C.STATE.LEVEL_COMPLETE;
+      if (isKiss && kissTimer >= 0.3 && this.sprites.sheets.kiss) {
+        return; // Rendered as the unified hugging & kissing couple in _drawKissOverlayInWorld
+      }
+
       let leanRad = 0;
       let hop = 0;
       let frame = this.sprites.getPlayerFrameIndex(player);
 
+      let renderFacing = this.sprites.getPlayerRenderFacing
+        ? this.sprites.getPlayerRenderFacing(player)
+        : player.facing;
+
+      if (!isKiss && !player.onGround && player.isWallSliding && player.wallDir !== 0) {
+        // Keep hand & feet flush against the wall edge without sinking into solid tiles
+        footX -= player.wallDir * 2;
+      }
+
       if (isKiss) {
-        if (kissTimer < 0.38) {
-          const p = kissTimer / 0.38;
-          footX += p * 6;
-          frame = Math.floor(kissTimer * 10) % 2 === 0 ? 1 : 2;
-        } else if (kissTimer < 1.05) {
-          footX += 6;
-          const k = Math.sin(Math.min(1, (kissTimer - 0.38) / 0.22) * (Math.PI * 0.5));
-          leanRad = 0.13 * k; // Lean right to kiss partner!
-          frame = 0;
-        } else {
-          footX += 3;
-          hop = Math.abs(Math.sin((kissTimer - 1.05) * 7.5 + 0.7)) * 9;
-          frame = Math.sin((kissTimer - 1.05) * 7.5 + 0.7) > 0.15 ? 6 : 0;
-        }
+        renderFacing = player.facing;
+        const p = Math.min(1, kissTimer / 0.3);
+        footX += p * 7;
+        frame = Math.floor(kissTimer * 12) % 2 === 0 ? 1 : 2;
       }
 
       if (player.onGround) {
@@ -548,56 +574,147 @@
         frame,
         footX,
         footY - hop,
-        player.facing,
+        renderFacing,
         player.squashX,
         player.squashY,
         lisSkin,
         leanRad
       );
+    }
 
-      // Cute rosy blush during kiss phase
-      if (isKiss && kissTimer >= 0.38 && kissTimer < 1.15) {
-        ctx.fillStyle = 'rgba(255, 105, 165, 0.72)';
-        ctx.fillRect(Math.round(footX + 3), Math.round(footY - 36), 3, 2);
+    _drawKissOverlayInWorld(ctx, world, player, selectedChar, lisSkin, kissTimer) {
+      if (!world.goal) return;
+      const T = G.CONSTANTS.TILE;
+      const coupleX = world.goal.x + T * 0.5 - 4;
+      const coupleY = world.goal.y + T;
+
+      if (kissTimer >= 0.3) {
+        const kTime = kissTimer - 0.3;
+
+        // 1. Radiant romantic aura behind the hugging couple
+        const auraPulse = 1 + Math.sin(kTime * 4.5) * 0.08;
+        const auraR = 46 * auraPulse;
+        const aura = ctx.createRadialGradient(
+          coupleX,
+          coupleY - 30,
+          4,
+          coupleX,
+          coupleY - 30,
+          auraR
+        );
+        aura.addColorStop(0, 'rgba(244, 114, 182, 0.45)');
+        aura.addColorStop(0.5, 'rgba(168, 85, 247, 0.24)');
+        aura.addColorStop(1, 'rgba(168, 85, 247, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(coupleX, coupleY - 30, auraR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. Expanding romantic shockwave ring at the moment of embrace
+        if (kTime < 0.75) {
+          const rp = kTime / 0.75;
+          const ringR = 8 + rp * 54;
+          ctx.save();
+          ctx.globalAlpha = (1 - rp) * 0.75;
+          ctx.strokeStyle = '#f9a8d4';
+          ctx.lineWidth = 2.2 * (1 - rp * 0.6);
+          ctx.beginPath();
+          ctx.arc(coupleX, coupleY - 32, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3. Soft ground shadow beneath both characters
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(coupleX, coupleY - 1, 18, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 4. Unified high-res hugging & kissing couple sprite with gentle pop-in & breathing
+        const pop = kTime < 0.18 ? 1 + Math.sin((kTime / 0.18) * Math.PI) * 0.1 : 1;
+        const breathe = 1 + Math.sin(kTime * 3.8) * 0.014;
+        const flip = selectedChar === 'lis' ? -1 : 1;
+        this.sprites.drawKissCouple(
+          ctx,
+          coupleX,
+          coupleY,
+          lisSkin,
+          flip * (pop * (2 - breathe)),
+          pop * breathe
+        );
+
+        // 5. Orbiting twinkling 4-point pixel sparkles
+        for (let i = 0; i < 6; i++) {
+          const ang = kTime * 1.4 + (i * Math.PI * 2) / 6;
+          const rx = 24 + Math.sin(kTime * 2.5 + i) * 5;
+          const ry = 22 + Math.cos(kTime * 2.1 + i * 1.3) * 4;
+          const sx = coupleX + Math.cos(ang) * rx;
+          const sy = coupleY - 32 + Math.sin(ang) * ry;
+          const tw = 0.35 + 0.65 * Math.abs(Math.sin(kTime * 6 + i * 1.7));
+          ctx.save();
+          ctx.globalAlpha = tw;
+          ctx.fillStyle = i % 2 === 0 ? '#ffd166' : '#f9a8d4';
+          ctx.fillRect(sx - 2.5, sy - 0.5, 5, 1);
+          ctx.fillRect(sx - 0.5, sy - 2.5, 1, 5);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(sx - 0.5, sy - 0.5, 1, 1);
+          ctx.restore();
+        }
+
+        // 6. Floating heart & "MWAH! ♥" above their heads
+        const floatY = Math.min(10, kTime * 10);
+        const pulse = 1 + Math.sin(kTime * 8) * 0.12;
+        const heartColor = selectedChar === 'lis' ? '#a855f7' : '#f472b6';
+
+        ctx.save();
+        ctx.translate(coupleX, coupleY - 64 - floatY);
+        ctx.scale(pulse, pulse);
+        this.tileset.drawHeartPixel(ctx, 0, 0, 1.8, heartColor, '#fff1f8');
+        ctx.restore();
+
+        if (kTime >= 0.12) {
+          const textAlpha = Math.min(1, (kTime - 0.12) / 0.25);
+          ctx.save();
+          ctx.globalAlpha = textAlpha;
+          ctx.font = 'bold 8px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#1b0829';
+          ctx.fillText('MWAH! ♥', coupleX + 0.8, coupleY - 74 - floatY + 0.8);
+          ctx.fillStyle = '#fdf2f8';
+          ctx.fillText('MWAH! ♥', coupleX, coupleY - 74 - floatY);
+          ctx.restore();
+        }
       }
     }
 
-    _drawKissOverlayInWorld(ctx, world, player, selectedChar, kissTimer) {
-      if (!world.goal) return;
-      const T = G.CONSTANTS.TILE;
-      const midX = (player.x + player.w * 0.5 + world.goal.x + T * 0.5) * 0.5;
-      const baseLipY = world.goal.y + T - 38;
+    _drawKissCinematicOverlay(ctx, kissTimer) {
+      const W = G.CONSTANTS.VIEW_W;
+      const H = G.CONSTANTS.VIEW_H;
+      const t = Math.min(1, Math.max(0, kissTimer / 0.65));
+      const ease = 1 - Math.pow(1 - t, 3);
 
-      // Glowing kiss spark right between their faces during the kiss moment!
-      if (kissTimer >= 0.38 && kissTimer < 1.12) {
-        const kissPulse = 1 + Math.sin((kissTimer - 0.38) * 18) * 0.18;
-        ctx.save();
-        ctx.translate(Math.round(midX), Math.round(baseLipY));
-        ctx.scale(kissPulse, kissPulse);
-        this.tileset.drawHeartPixel(ctx, 0, 0, 1.8, '#c084fc', '#ffffff');
-        ctx.restore();
+      // Soft warm rose-purple vignette framing the close-up
+      const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, H * 0.22, W * 0.5, H * 0.5, W * 0.65);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(0.68, `rgba(38, 12, 58, ${(0.22 * ease).toFixed(3)})`);
+      vig.addColorStop(1, `rgba(16, 6, 30, ${(0.62 * ease).toFixed(3)})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      // Brief dreamy pink-white flash right as the kiss connects (0.30s .. 0.62s)
+      if (kissTimer >= 0.3 && kissTimer < 0.62) {
+        const fp = (kissTimer - 0.3) / 0.32;
+        const flashAlpha = (1 - fp) * 0.28;
+        ctx.fillStyle = `rgba(255, 228, 245, ${flashAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, W, H);
       }
 
-      // Rising big celebration heart & "MWAH! ♥" banner
-      const floatY = Math.min(22, Math.max(0, kissTimer - 0.32) * 20);
-      const pulse = 1 + Math.sin(kissTimer * 10) * 0.12;
-      const heartColor = selectedChar === 'lis' ? '#a855f7' : '#d946ef';
-
-      if (kissTimer >= 0.32) {
-        ctx.save();
-        ctx.translate(Math.round(midX), Math.round(baseLipY - 22 - floatY));
-        ctx.scale(pulse, pulse);
-        this.tileset.drawHeartPixel(ctx, 0, 0, 3, heartColor, '#f3e8ff');
-        ctx.restore();
-
-        ctx.save();
-        ctx.font = 'bold 10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#1b0829';
-        ctx.fillText('MWAH! ♥', Math.round(midX) + 1, Math.round(baseLipY - 36 - floatY) + 1);
-        ctx.fillStyle = '#f3e8ff';
-        ctx.fillText('MWAH! ♥', Math.round(midX), Math.round(baseLipY - 36 - floatY));
-        ctx.restore();
+      // Cinematic top & bottom letterbox bars
+      const barH = Math.round(18 * ease);
+      if (barH > 0) {
+        ctx.fillStyle = 'rgba(12, 5, 24, 0.86)';
+        ctx.fillRect(0, 0, W, barH);
+        ctx.fillRect(0, H - barH, W, barH);
       }
     }
 

@@ -175,7 +175,7 @@ body {
   height: 64px;
   background-repeat: no-repeat;
   background-position: 0 0;
-  background-size: 448px 64px;
+  background-size: 512px 64px;
   image-rendering: pixelated;
   transform: scale(0.8);
   margin: -9px 0 -7px;
@@ -189,6 +189,10 @@ body {
   background-image: url('assets/lis.png');
 }
 
+.sprite-lis.skin-glasses {
+  background-image: url('assets/lis_glasses.png');
+}
+
 .sprite-lis.skin-purple {
   background-image: url('assets/lis_purple.png');
 }
@@ -198,7 +202,7 @@ body {
 }
 
 .sprite-preview.celebrate {
-  background-position: -384px 0;
+  background-position: -448px 0;
 }
 
 .char-name {
@@ -390,12 +394,6 @@ button {
   min-width: 32px;
   min-height: 26px;
   padding: 4px 9px;
-}
-
-.btn-active-8bit {
-  border-color: var(--accent-lilac) !important;
-  background: rgba(168, 85, 247, 0.35) !important;
-  color: #f3e8ff !important;
 }
 
 #pause-level-name {

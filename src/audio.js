@@ -18,15 +18,9 @@
         }
       } catch (_) {}
 
-      // Dual-mode soundtrack state ('menu' -> 8-bit, 'gameplay' -> full original or 8-bit if user prefers)
+      // Soundtrack state ('menu' -> softer volume, 'gameplay' -> full volume)
       this.trackIndex = 0;
       this.musicMode = 'menu';
-      this.prefer8bit = false;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          this.prefer8bit = localStorage.getItem('lis_game_prefer_8bit') === '1';
-        }
-      } catch (_) {}
       this.musicUnlocked = false;
       this.bgHidden = false;
       this.menuVolume = 0.42;
@@ -92,22 +86,14 @@
       return this._bgm;
     }
 
-    isPlayingRetro() {
-      return this._effectiveIsRetro();
-    }
-
-    _effectiveIsRetro() {
-      return this.musicMode === 'menu' || this.prefer8bit;
-    }
-
     _emitTrackChange() {
       if (typeof this.onTrackChange === 'function') {
-        this.onTrackChange(this.getCurrentTrack(), this._effectiveIsRetro() ? '16bit' : 'full');
+        this.onTrackChange(this.getCurrentTrack());
       }
     }
 
     _targetVolume() {
-      return this._effectiveIsRetro() ? this.menuVolume : this.gameplayVolume;
+      return this.musicMode === 'menu' ? this.menuVolume : this.gameplayVolume;
     }
 
     _fadeInBgm(targetVol) {
@@ -173,7 +159,7 @@
       const bgm = this._ensureBgmElement();
       if (!bgm) return;
 
-      const rawPath = this._effectiveIsRetro() ? (track.menuRetro || track.menu8bit) : track.full;
+      const rawPath = track.full;
       const encodedUrl = encodePathSegments(rawPath);
       const needsSourceChange = this._currentSrc !== encodedUrl;
 
@@ -240,40 +226,14 @@
       this._playCurrentTrack(null);
     }
 
-    toggle8BitPreference() {
-      this.prefer8bit = !this.prefer8bit;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem('lis_game_prefer_8bit', this.prefer8bit ? '1' : '0');
-        }
-      } catch (_) {}
+    setMusicMode(mode) {
+      this.musicMode = mode === 'gameplay' ? 'gameplay' : 'menu';
+      const targetVol = this._targetVolume();
 
-      const prevTime =
-        this._bgm && (!this._bgm.paused || this._bgm.currentTime > 0.35)
-          ? this._bgm.currentTime || 0
-          : null;
-      this.musicUnlocked = true;
-      if (!this.muted && !this.bgHidden) {
-        this._playCurrentTrack(prevTime);
-      } else {
+      if (this._bgm && !this._bgm.paused && !this._pendingLoad) {
+        this._cancelFade();
+        this._bgm.volume = targetVol;
         this._emitTrackChange();
-      }
-      return this.prefer8bit;
-    }
-
-    setMusicMode(mode, syncTimestamp) {
-      const normalized = mode === 'gameplay' ? 'gameplay' : 'menu';
-      const prevWasRetro = this._effectiveIsRetro();
-      this.musicMode = normalized;
-      const nowIsRetro = this._effectiveIsRetro();
-      const sourceChanged = prevWasRetro !== nowIsRetro;
-
-      let prevTime = null;
-      if (sourceChanged && syncTimestamp !== false && this._bgm && !this._bgm.paused) {
-        prevTime = this._bgm.currentTime || 0;
-      }
-      if (sourceChanged) {
-        this._playCurrentTrack(prevTime);
       } else if (
         this.musicUnlocked &&
         !this.muted &&

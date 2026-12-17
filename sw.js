@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lis-the-game-v5';
+const CACHE_NAME = 'lis-the-game-v10';
 
 const PRECACHE_ASSETS = [
   './',
@@ -7,8 +7,10 @@ const PRECACHE_ASSETS = [
   './manifest.json',
   './assets/jho.png',
   './assets/lis.png',
+  './assets/lis_glasses.png',
   './assets/lis_purple.png',
   './assets/lis_gold.png',
+  './assets/kiss.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png',
@@ -55,7 +57,8 @@ self.addEventListener('fetch', (event) => {
   if (
     event.request.destination === 'audio' ||
     reqUrl.pathname.includes('/Musicas/') ||
-    reqUrl.pathname.toLowerCase().endsWith('.mp3')
+    reqUrl.pathname.toLowerCase().endsWith('.mp3') ||
+    reqUrl.pathname.toLowerCase().endsWith('.m4a')
   ) {
     return;
   }

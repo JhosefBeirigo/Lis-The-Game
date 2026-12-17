@@ -2,7 +2,7 @@
 
 Jogo de plataforma 2D parkour & **speedrun** por fases, para **Web (navegador)** e **Android (PWA + APK nativo via Capacitor)**.
 
-Escolha jogar como **Jho** ou **Lis** (com skins de cabelo **Original**, **Roxo** ou **Mechas Douradas**), domine o **Pulo Duplo**, **Wall Jump** e **Dash**, atravesse 6 fases com cenários únicos e chegue ao final para **dar um beijo** no seu par!
+Escolha jogar como **Jho** ou **Lis** (com skins **Original**, **Com Óculos**, **Cabelo Roxo** ou **Mechas Douradas**), domine o **Pulo Duplo**, **Wall Jump** e **Dash**, atravesse 6 fases com cenários únicos e chegue ao final para **dar um beijo** no seu par!
 
 ## Jogar Online & Localmente
 
@@ -23,14 +23,10 @@ Escolha jogar como **Jho** ou **Lis** (com skins de cabelo **Original**, **Roxo*
    npm run android:apk
    ```
 
-## Trilha Sonora (16-bit Instrumental no Menu + Original no Gameplay)
+## Trilha Sonora
 
-- **Menu**: toca automaticamente a versão **16-bit instrumental (sem voz)** (`Musicas/16bit/`) das 9 músicas do projeto.
-- **Gameplay**: toca a **música na íntegra** (`Musicas/`), ou a versão **16-bit instrumental** se você ativar o botão **🎮 Jogo: 16-bit** no menu ou na pausa.
-- Para adicionar novas músicas em `Musicas/` e gerar suas versões 16-bit instrumentais automaticamente:
-  ```bash
-  python3 tools/generate_16bit_music.py
-  ```
+- Toca continuamente as **10 músicas originais** de `Musicas/` tanto no menu quanto no gameplay, ajustando o volume suavemente ao iniciar a fase.
+- Você pode avançar ou voltar de faixa no menu ou na tela de pausa.
 
 ## Fases & Progressão
 
@@ -49,7 +45,7 @@ Escolha jogar como **Jho** ou **Lis** (com skins de cabelo **Original**, **Roxo*
 | Pular / Pulo Duplo / Wall Jump | `Espaço`, `W`, `↑` ou `Z` | Botão `▲` à direita |
 | Dash (rastro preto pro Jho / roxo pra Lis) | `Shift`, `X`, `J` ou `L` | Botão `⚡` ao lado do Pulo |
 | Reinício instantâneo | `R` | Botão `↺` no topo direito |
-| Pausar / Trocar música / 16-bit | `Esc` ou `P` | Botão `❚❚` no topo direito |
+| Pausar / Trocar música | `Esc` ou `P` | Botão `❚❚` no topo direito |
 | Ligar / desligar som | `M` | Botão de som no menu |
 
 ## Testes Automatizados

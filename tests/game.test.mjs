@@ -3,7 +3,7 @@
  * Automated verification suite for Lis The Game.
  * Tests deterministic 120Hz physics, reduced single jump, double jump, wall slide,
  * wall jump, air dash, coyote time, jump buffer, corner correction, springs,
- * crumble blocks, hazards, 6-level geometry invariants, Lis skins & 16-bit/full soundtrack.
+ * crumble blocks, hazards, 6-level geometry invariants, Lis skins & soundtrack.
  */
 
 import assert from 'node:assert/strict';
@@ -22,6 +22,7 @@ const MODULE_ORDER = [
   'src/levels.js',
   'src/entities.js',
   'src/physics.js',
+  'src/sprites.js',
 ];
 
 for (const relPath of MODULE_ORDER) {
@@ -483,31 +484,57 @@ for (const lv of G.LEVELS) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Sprites (Jho + 3 Lis Skins) & 16-bit / Full Soundtrack Verification
+// 4. Sprites (Jho + 3 Lis Skins) & Soundtrack Verification
 // ---------------------------------------------------------------------------
-console.log('\n[4] Sprites (Jho + 3 Lis Skins) & 16-bit / Full Soundtrack');
+console.log('\n[4] Sprites (Jho + 3 Lis Skins) & Soundtrack');
 
-test('All 4 sprite sheets (jho, lis, lis_purple, lis_gold) exist as valid 448x64 PNGs', () => {
-  for (const name of ['assets/jho.png', 'assets/lis.png', 'assets/lis_purple.png', 'assets/lis_gold.png']) {
+test('All 5 sprite sheets (jho + 4 Lis skins) exist as valid 512x64 PNGs and SpriteManager maps wall-cling, wall-kick & dash frames', () => {
+  for (const name of [
+    'assets/jho.png',
+    'assets/lis.png',
+    'assets/lis_glasses.png',
+    'assets/lis_purple.png',
+    'assets/lis_gold.png',
+  ]) {
     const buf = fs.readFileSync(path.join(ROOT, name));
     assert.equal(buf[0], 0x89);
     assert.equal(buf[1], 0x50);
     assert.equal(buf[2], 0x4e);
     assert.equal(buf[3], 0x47);
-    assert.equal(buf.readUInt32BE(16), 448, `${name} width must be 448`);
+    assert.equal(buf.readUInt32BE(16), 512, `${name} width must be 512 (8x64)`);
     assert.equal(buf.readUInt32BE(20), 64, `${name} height must be 64`);
   }
+
+  // Verify high-res kiss couple sprite sheet (512x128 = 4 skins x 128x128)
+  const kissBuf = fs.readFileSync(path.join(ROOT, 'assets/kiss.png'));
+  assert.equal(kissBuf[0], 0x89);
+  assert.equal(kissBuf.readUInt32BE(16), 512, 'assets/kiss.png width must be 512 (4x128)');
+  assert.equal(kissBuf.readUInt32BE(20), 128, 'assets/kiss.png height must be 128');
+
+  const sm = new G.SpriteManager();
+  assert.equal(sm.resolveSheetKey('lis', 'glasses'), 'lis_glasses');
+  assert.equal(sm.resolveSheetKey('lis', 'purple'), 'lis_purple');
+  assert.equal(sm.resolveSheetKey('lis', 'gold'), 'lis_gold');
+  assert.equal(sm.resolveKissIndex('default'), 0);
+  assert.equal(sm.resolveKissIndex('glasses'), 1);
+  assert.equal(sm.resolveKissIndex('purple'), 2);
+  assert.equal(sm.resolveKissIndex('gold'), 3);
+
+  // Verify dedicated parkour animation frames
+  assert.equal(sm.getPlayerFrameIndex({ onGround: false, dashTimer: 0.1 }), 4, 'Dash frame');
+  assert.equal(sm.getPlayerFrameIndex({ onGround: false, dashTimer: 0, isWallSliding: true, wallDir: 1 }), 5, 'Wall cling frame');
+  assert.equal(sm.getPlayerRenderFacing({ onGround: false, isWallSliding: true, wallDir: -1, facing: 1 }), -1, 'Wall cling faces into wall');
+  assert.equal(sm.getPlayerFrameIndex({ onGround: false, dashTimer: 0, isWallSliding: false, wallJumpAnimTimer: 0.12 }), 6, 'Wall kick frame');
+  assert.equal(sm.getPlayerRenderFacing({ onGround: false, isWallSliding: false, wallJumpAnimTimer: 0.12, lastWallDir: 1, facing: -1 }), 1, 'Wall kick pushes off wall');
+  assert.equal(sm.getPlayerFrameIndex({ onGround: false, dashTimer: 0, isWallSliding: false, wallJumpAnimTimer: 0 }), 7, 'Jump frame');
 });
 
-test('Soundtrack has all 9 paired full + 16-bit MP3 files and SoundEngine handles sync, mute & 16-bit toggle', () => {
-  assert.ok(Array.isArray(G.SOUNDTRACK) && G.SOUNDTRACK.length === 9, `Expected 9 tracks, got ${G.SOUNDTRACK?.length}`);
-  assert.equal(G.SOUNDTRACK[0].title, 'Lisboa');
+test('Soundtrack has all 10 original audio files and SoundEngine handles volume mode, mute & track switching', () => {
+  assert.ok(Array.isArray(G.SOUNDTRACK) && G.SOUNDTRACK.length === 10, `Expected 10 tracks, got ${G.SOUNDTRACK?.length}`);
+  assert.equal(G.SOUNDTRACK[0].title, 'Água-viva');
   for (const t of G.SOUNDTRACK) {
     const fullStat = fs.statSync(path.join(ROOT, t.full));
-    const retroPath = t.menuRetro || t.menu8bit;
-    const retroStat = fs.statSync(path.join(ROOT, retroPath));
-    assert.ok(fullStat.size > 100_000, `${t.full} should be a valid full MP3`);
-    assert.ok(retroStat.size > 100_000, `${retroPath} should be a valid 16-bit MP3`);
+    assert.ok(fullStat.size > 100_000, `${t.full} should be a valid audio file`);
   }
 
   assert.equal(
@@ -551,26 +578,22 @@ test('Soundtrack has all 9 paired full + 16-bit MP3 files and SoundEngine handle
     assert.equal(se._bgm, null);
     se.toggleMute();
     assert.equal(se.muted, false);
-    assert.ok(se._bgm.src.includes('Musicas/16bit/lisboa_16bit.mp3'), 'Menu must play 16-bit version');
+    assert.ok(se._bgm.src.includes(encodeURIComponent('Água-viva - ANAVITÓRIA.m4a')), 'Menu must play first track (Água-viva)');
+    assert.equal(se._bgm.volume, se.menuVolume);
 
     se._bgm.currentTime = 42.5;
-    se.setMusicMode('gameplay', true);
-    assert.ok(se._bgm.src.includes('Musicas/Lisboa_spotdown.org.mp3'), 'Gameplay must play full version');
     const seqBefore = se._loadSeq;
+    se.setMusicMode('gameplay');
+    assert.equal(se._loadSeq, seqBefore, 'Switching menu->gameplay must not reload track');
+    assert.equal(se._bgm.currentTime, 42.5, 'Playback position must continue seamlessly');
+    assert.equal(se._bgm.volume, se.gameplayVolume);
+
     se.unlockMusic();
     assert.equal(se._loadSeq, seqBefore);
-    se._bgm.emit('loadedmetadata');
-    assert.equal(se._bgm.currentTime, 42.5);
 
-    se.toggle8BitPreference();
-    assert.equal(se.prefer8bit, true);
-    assert.ok(se._bgm.src.includes('Musicas/16bit/lisboa_16bit.mp3'), '16-bit toggle must switch gameplay to 16-bit');
-    se._bgm.emit('loadedmetadata');
-
-    se.toggle8BitPreference();
     const next = se.nextTrack(true);
-    assert.notEqual(next.title, 'Lisboa');
-    assert.ok(se._bgm.src.includes('Ai%2C%20Amor'));
+    assert.equal(next.title, 'Lisboa');
+    assert.ok(se._bgm.src.includes('Lisboa_spotdown.org.mp3'));
   } finally {
     globalThis.Audio = origAudio;
   }

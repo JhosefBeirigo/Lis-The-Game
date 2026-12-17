@@ -20,6 +20,7 @@
       wallCoyoteTimer: 0,
       lastWallDir: 0,
       wallJumpLockTimer: 0,
+      wallJumpAnimTimer: 0,
       isWallSliding: false,
       dashAvailable: true,
       dashTimer: 0,
@@ -149,6 +150,7 @@
     // Tick cooldowns
     if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
     if (player.wallJumpLockTimer > 0) player.wallJumpLockTimer = Math.max(0, player.wallJumpLockTimer - dt);
+    if (player.wallJumpAnimTimer > 0) player.wallJumpAnimTimer = Math.max(0, player.wallJumpAnimTimer - dt);
 
     // 1. Carry player with moving platform they stood on last frame
     if (player.onGround && player.ridingPlatform) {
@@ -175,6 +177,7 @@
       player.vy = 0;
       player.launchedBySpring = false;
       player.isWallSliding = false;
+      player.wallJumpAnimTimer = 0;
       player.squashX = 1.32;
       player.squashY = 0.76;
       player._afterimageClock = 0;
@@ -196,6 +199,7 @@
         player.dashAvailable = true;
       }
       player.wallCoyoteTimer = 0;
+      player.wallJumpAnimTimer = 0;
     } else {
       player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
       if (player.wallDir !== 0) {
@@ -224,7 +228,7 @@
           x: player.x + player.w * 0.5,
           y: player.y + player.h,
           facing: player.facing,
-          frame: 5,
+          frame: 4,
           alpha: 0.68,
         });
       }
@@ -280,8 +284,10 @@
         player.vy = C.WALL_JUMP_VY;
         player.facing = kickDir;
         player.wallCoyoteTimer = 0;
+      player.wallJumpAnimTimer = 0;
         player.wallDir = 0;
         player.wallJumpLockTimer = C.WALL_JUMP_LOCK_TIME;
+        player.wallJumpAnimTimer = 0.12;
         player.jumpBufferTimer = 0;
         player.airJumpsLeft = C.MAX_AIR_JUMPS;
         player.dashAvailable = true;
@@ -293,7 +299,7 @@
         player.afterimages.push({
           x: player.x + player.w * 0.5,
           y: player.y + player.h,
-          facing: player.facing,
+          facing: player.lastWallDir,
           frame: 6,
           alpha: 0.55,
         });
@@ -312,7 +318,7 @@
           x: player.x + player.w * 0.5,
           y: player.y + player.h,
           facing: player.facing,
-          frame: 6,
+          frame: 7,
           alpha: 0.55,
         });
         events.doubleJumped = true;
@@ -484,11 +490,13 @@
     // 9. Wall contact & Wall Slide clamping (only when airborne)
     if (!player.onGround) {
       player.wallDir = detectWallContact(world, player);
-      if (player.wallDir !== 0 && player.vy > 0 && player.dashTimer <= 0) {
-        // Gentle slide when touching wall while falling (stronger grip when pressing toward wall)
-        if (input.moveX === player.wallDir || player.vy > C.WALL_SLIDE_MAX_FALL) {
+      const pressingAway = input.moveX !== 0 && input.moveX === -player.wallDir;
+      if (player.wallDir !== 0 && player.vy > 0 && player.dashTimer <= 0 && !pressingAway) {
+        // Grip immediately when pressing toward the wall, or gently once falling past 30px/s
+        if (input.moveX === player.wallDir || player.vy >= 30) {
           player.vy = Math.min(player.vy, C.WALL_SLIDE_MAX_FALL);
           player.isWallSliding = true;
+          player.wallJumpAnimTimer = 0;
           events.wallSliding = true;
         }
       }
