@@ -158,6 +158,14 @@
         this.openMenu();
       });
 
+      const btnCustomizeTouch = document.getElementById('btn-customize-touch');
+      if (btnCustomizeTouch) {
+        btnCustomizeTouch.addEventListener('click', () => {
+          this.audio.playSelect();
+          this._openTouchEditor();
+        });
+      }
+
       const btnPrevTrack = document.getElementById('btn-prev-track');
       const btnNextTrack = document.getElementById('btn-next-track');
       const btnNextTrackPause = document.getElementById('btn-next-track-pause');
@@ -344,6 +352,173 @@
       const dashBtn = document.getElementById('touch-dash');
       const resetBtn = document.getElementById('touch-reset');
       const pauseBtn = document.getElementById('touch-pause');
+      const configBtn = document.getElementById('touch-config');
+      const editorBar = document.getElementById('touch-editor-bar');
+      const scaleSlider = document.getElementById('touch-scale-slider');
+      const scaleVal = document.getElementById('touch-scale-val');
+      const opacitySlider = document.getElementById('touch-opacity-slider');
+      const opacityVal = document.getElementById('touch-opacity-val');
+      const btnResetLayout = document.getElementById('btn-touch-reset-layout');
+      const btnTouchDone = document.getElementById('btn-touch-done');
+
+      const TOUCH_LAYOUT_KEY = 'lis_game_touch_layout_v1';
+      const defaultLayout = () => ({
+        scale: 115,
+        opacity: 82,
+        offsets: { dpad: { x: 0, y: 0 }, dash: { x: 0, y: 0 }, jump: { x: 0, y: 0 } },
+      });
+
+      const loadTouchLayout = () => {
+        try {
+          const raw = localStorage.getItem(TOUCH_LAYOUT_KEY);
+          if (raw) {
+            const p = JSON.parse(raw);
+            if (p && typeof p === 'object') {
+              const def = defaultLayout();
+              return {
+                scale: Math.max(80, Math.min(155, Number(p.scale) || def.scale)),
+                opacity: Math.max(35, Math.min(100, Number(p.opacity) || def.opacity)),
+                offsets: {
+                  dpad: { x: Number(p.offsets?.dpad?.x) || 0, y: Number(p.offsets?.dpad?.y) || 0 },
+                  dash: { x: Number(p.offsets?.dash?.x) || 0, y: Number(p.offsets?.dash?.y) || 0 },
+                  jump: { x: Number(p.offsets?.jump?.x) || 0, y: Number(p.offsets?.jump?.y) || 0 },
+                },
+              };
+            }
+          }
+        } catch (_) {}
+        return defaultLayout();
+      };
+
+      this._touchLayout = loadTouchLayout();
+      this._editingTouch = false;
+
+      const applyTouchLayout = () => {
+        const lay = this._touchLayout;
+        if (touchRoot) {
+          touchRoot.style.setProperty('--touch-scale', String((lay.scale / 100).toFixed(2)));
+          touchRoot.style.setProperty('--touch-opacity', String((lay.opacity / 100).toFixed(2)));
+        }
+        for (const [key, el] of [['dpad', dpad], ['dash', dashBtn], ['jump', jumpBtn]]) {
+          if (!el) continue;
+          const off = lay.offsets[key] || { x: 0, y: 0 };
+          el.style.setProperty('--dx', `${Math.round(off.x)}px`);
+          el.style.setProperty('--dy', `${Math.round(off.y)}px`);
+        }
+        if (scaleSlider) scaleSlider.value = String(lay.scale);
+        if (scaleVal) scaleVal.textContent = `${lay.scale}%`;
+        if (opacitySlider) opacitySlider.value = String(lay.opacity);
+        if (opacityVal) opacityVal.textContent = `${lay.opacity}%`;
+      };
+
+      const saveTouchLayout = () => {
+        try {
+          localStorage.setItem(TOUCH_LAYOUT_KEY, JSON.stringify(this._touchLayout));
+        } catch (_) {}
+      };
+
+      applyTouchLayout();
+
+      this._openTouchEditor = () => {
+        this._editingTouch = true;
+        this._resetTouchControls();
+        document.body.classList.add('is-touch', 'editing-touch');
+        if (this.elPause) this.elPause.classList.add('hidden');
+        if (editorBar) editorBar.classList.remove('hidden');
+        if (this.state === G.CONSTANTS.STATE.PLAYING) {
+          this.state = G.CONSTANTS.STATE.PAUSED;
+        }
+      };
+
+      this._closeTouchEditor = () => {
+        this._editingTouch = false;
+        saveTouchLayout();
+        document.body.classList.remove('editing-touch');
+        if (editorBar) editorBar.classList.add('hidden');
+        if (this.state === G.CONSTANTS.STATE.PAUSED) {
+          this._setState(G.CONSTANTS.STATE.PLAYING);
+        }
+      };
+
+      if (scaleSlider) {
+        scaleSlider.addEventListener('input', () => {
+          this._touchLayout.scale = Number(scaleSlider.value);
+          applyTouchLayout();
+        });
+      }
+      if (opacitySlider) {
+        opacitySlider.addEventListener('input', () => {
+          this._touchLayout.opacity = Number(opacitySlider.value);
+          applyTouchLayout();
+        });
+      }
+      if (btnResetLayout) {
+        btnResetLayout.addEventListener('click', () => {
+          this.audio.playSelect();
+          this._touchLayout = defaultLayout();
+          applyTouchLayout();
+          saveTouchLayout();
+        });
+      }
+      if (btnTouchDone) {
+        btnTouchDone.addEventListener('click', () => {
+          this.audio.playSelect();
+          this._closeTouchEditor();
+        });
+      }
+
+      // Drag-to-reposition handler active only when editingTouch is true
+      for (const [key, el] of [['dpad', dpad], ['dash', dashBtn], ['jump', jumpBtn]]) {
+        if (!el) continue;
+        let dragId = null;
+        let startX = 0;
+        let startY = 0;
+        let baseX = 0;
+        let baseY = 0;
+        el.addEventListener('pointerdown', (e) => {
+          if (!this._editingTouch) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragId = e.pointerId;
+          startX = e.clientX;
+          startY = e.clientY;
+          baseX = this._touchLayout.offsets[key].x;
+          baseY = this._touchLayout.offsets[key].y;
+          el.classList.add('dragging');
+          if (el.setPointerCapture) {
+            try { el.setPointerCapture(e.pointerId); } catch (_) {}
+          }
+        }, true);
+        el.addEventListener('pointermove', (e) => {
+          if (!this._editingTouch || e.pointerId !== dragId) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const nx = Math.max(-180, Math.min(180, baseX + (e.clientX - startX)));
+          const ny = Math.max(-220, Math.min(40, baseY + (e.clientY - startY)));
+          this._touchLayout.offsets[key] = { x: nx, y: ny };
+          applyTouchLayout();
+        }, true);
+        const endDrag = (e) => {
+          if (e.pointerId !== dragId) return;
+          dragId = null;
+          el.classList.remove('dragging');
+        };
+        el.addEventListener('pointerup', endDrag, true);
+        el.addEventListener('pointercancel', endDrag, true);
+        el.addEventListener('lostpointercapture', endDrag, true);
+      }
+
+      if (configBtn) {
+        configBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          this.audio.playSelect();
+          if (this._editingTouch) {
+            this._closeTouchEditor();
+          } else {
+            this._openTouchEditor();
+          }
+        });
+      }
 
       if (touchRoot) {
         touchRoot.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -386,6 +561,7 @@
 
       if (dpad) {
         dpad.addEventListener('pointerdown', (e) => {
+          if (this._editingTouch) return;
           e.preventDefault();
           document.body.classList.add('is-touch');
           if (dpadPointerId !== null && dpadPointerId !== e.pointerId) {
@@ -398,7 +574,7 @@
           setDpadDir(resolveDpadDir(e.clientX));
         });
         dpad.addEventListener('pointermove', (e) => {
-          if (e.pointerId !== dpadPointerId) return;
+          if (this._editingTouch || e.pointerId !== dpadPointerId) return;
           e.preventDefault();
           setDpadDir(resolveDpadDir(e.clientX));
         });
@@ -414,6 +590,7 @@
 
       if (jumpBtn) {
         jumpBtn.addEventListener('pointerdown', (e) => {
+          if (this._editingTouch) return;
           e.preventDefault();
           document.body.classList.add('is-touch');
           if (jumpPointerId !== null && jumpPointerId !== e.pointerId) {
@@ -424,6 +601,7 @@
             try { jumpBtn.setPointerCapture(e.pointerId); } catch (_) {}
           }
           setJumpState(true);
+          this._vibrate(8);
         });
         const releaseJump = (e) => {
           if (e.pointerId !== jumpPointerId) return;
@@ -437,6 +615,7 @@
 
       if (dashBtn) {
         dashBtn.addEventListener('pointerdown', (e) => {
+          if (this._editingTouch) return;
           e.preventDefault();
           document.body.classList.add('is-touch');
           dashBtn.classList.add('pressed');

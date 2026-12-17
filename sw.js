@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lis-the-game-v10';
+const CACHE_NAME = 'lis-the-game-v11';
 
 const PRECACHE_ASSETS = [
   './',

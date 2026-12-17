@@ -16,41 +16,43 @@
     PLAYER_H: 38,
     SPRITE_CELL: 64,
 
-    // Horizontal movement tuning (snappy, high-control speedrun feel)
+    // Horizontal movement tuning (crisp, precise speedrun & mobile feel)
     MAX_RUN_SPEED: 225,
-    GROUND_ACCEL: 1950,
-    GROUND_DECEL: 2500,
-    GROUND_TURN_ACCEL: 3400,
-    AIR_ACCEL: 1480,
-    AIR_DECEL: 680,
+    GROUND_ACCEL: 2200,
+    GROUND_DECEL: 2900,
+    GROUND_TURN_ACCEL: 3800,
+    AIR_ACCEL: 1750,
+    AIR_DECEL: 920,
 
     // Vertical movement & double-jump tuning
     GRAVITY_RISE: 1120,
     GRAVITY_FALL: 1580,
-    APEX_GRAVITY_MULT: 0.72,
-    APEX_VEL_THRESHOLD: 45,
-    JUMP_VEL: -375,          // Tighter single jump (~63px / ~2.0 tiles)
-    DOUBLE_JUMP_VEL: -355,   // Mid-air second jump (~56px -> ~118px combined)
+    APEX_GRAVITY_MULT: 0.7,
+    APEX_VEL_THRESHOLD: 50,
+    JUMP_VEL: -390,          // Crisp single jump (~68px / ~2.1 tiles)
+    DOUBLE_JUMP_VEL: -368,   // Mid-air second jump (~125px combined)
     MAX_AIR_JUMPS: 1,
-    JUMP_CUT_MULT: 0.48,
+    JUMP_CUT_MULT: 0.52,
     SPRING_VEL: -620,
     MAX_FALL_SPEED: 560,
 
-    // Parkour: Wall Slide, Wall Jump & Dash
-    WALL_SLIDE_MAX_FALL: 110,
-    WALL_COYOTE_TIME: 0.095,
-    WALL_JUMP_VX: 245,
-    WALL_JUMP_VY: -385,
-    WALL_JUMP_LOCK_TIME: 0.11,
+    // Parkour: Wall Slide, Wall Jump & Dash (forgiving & controllable on PC & mobile)
+    WALL_SLIDE_MAX_FALL: 58,
+    WALL_STICK_TIME: 0.075,
+    WALL_COYOTE_TIME: 0.15,
+    WALL_JUMP_GRACE_PX: 4,
+    WALL_JUMP_VX: 255,
+    WALL_JUMP_VY: -405,
+    WALL_JUMP_LOCK_TIME: 0.145,
 
     DASH_SPEED: 435,
     DASH_DURATION: 0.135,
     DASH_COOLDOWN: 0.18,
 
     // Precision game-feel helpers
-    COYOTE_TIME: 0.095,
-    JUMP_BUFFER_TIME: 0.115,
-    CORNER_CORRECTION_PX: 6,
+    COYOTE_TIME: 0.115,
+    JUMP_BUFFER_TIME: 0.15,
+    CORNER_CORRECTION_PX: 7,
 
     // Hazard & entity timings
     CRUMBLE_TIME: 0.36,

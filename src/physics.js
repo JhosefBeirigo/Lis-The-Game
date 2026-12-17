@@ -18,6 +18,7 @@
       airJumpsLeft: C.MAX_AIR_JUMPS,
       wallDir: 0, // -1 touching wall on left, +1 on right, 0 none
       wallCoyoteTimer: 0,
+      wallStickTimer: 0,
       lastWallDir: 0,
       wallJumpLockTimer: 0,
       wallJumpAnimTimer: 0,
@@ -75,20 +76,21 @@
     return false;
   }
 
-  function detectWallContact(world, player) {
+  function detectWallContact(world, player, margin) {
     const T = G.CONSTANTS.TILE;
-    const minR = Math.floor((player.y + 6) / T);
-    const maxR = Math.floor((player.y + player.h - 6) / T);
+    const pad = typeof margin === 'number' ? margin : 1.5;
+    const minR = Math.floor((player.y + 5) / T);
+    const maxR = Math.floor((player.y + player.h - 5) / T);
 
-    // Check 1px outside right edge
-    const rightCol = Math.floor((player.x + player.w + 0.8) / T);
+    // Check outside right edge
+    const rightCol = Math.floor((player.x + player.w + pad) / T);
     if (rightCol < world.cols) {
       for (let r = minR; r <= maxR; r++) {
         if (isTileSolid(world, rightCol, r)) return 1;
       }
     }
-    // Check 1px outside left edge
-    const leftCol = Math.floor((player.x - 0.8) / T);
+    // Check outside left edge
+    const leftCol = Math.floor((player.x - pad) / T);
     if (leftCol >= 0) {
       for (let r = minR; r <= maxR; r++) {
         if (isTileSolid(world, leftCol, r)) return -1;
@@ -151,6 +153,7 @@
     if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
     if (player.wallJumpLockTimer > 0) player.wallJumpLockTimer = Math.max(0, player.wallJumpLockTimer - dt);
     if (player.wallJumpAnimTimer > 0) player.wallJumpAnimTimer = Math.max(0, player.wallJumpAnimTimer - dt);
+    if (player.wallStickTimer > 0) player.wallStickTimer = Math.max(0, player.wallStickTimer - dt);
 
     // 1. Carry player with moving platform they stood on last frame
     if (player.onGround && player.ridingPlatform) {
@@ -199,12 +202,14 @@
         player.dashAvailable = true;
       }
       player.wallCoyoteTimer = 0;
+      player.wallStickTimer = 0;
       player.wallJumpAnimTimer = 0;
     } else {
       player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
-      if (player.wallDir !== 0) {
+      const nearWall = detectWallContact(world, player, C.WALL_JUMP_GRACE_PX);
+      if (player.wallDir !== 0 || nearWall !== 0) {
         player.wallCoyoteTimer = C.WALL_COYOTE_TIME;
-        player.lastWallDir = player.wallDir;
+        player.lastWallDir = player.wallDir !== 0 ? player.wallDir : nearWall;
       } else {
         player.wallCoyoteTimer = Math.max(0, player.wallCoyoteTimer - dt);
       }
@@ -237,26 +242,38 @@
         player.vx = player.dashDir * C.MAX_RUN_SPEED * 1.05;
       }
     } else if (player.wallJumpLockTimer <= 0) {
-      const targetVx = input.moveX * C.MAX_RUN_SPEED;
-      if (input.moveX !== 0) {
-        player.facing = input.moveX > 0 ? 1 : -1;
-        const reversing = player.vx !== 0 && Math.sign(player.vx) !== input.moveX;
-        const accel = player.onGround
-          ? reversing
-            ? C.GROUND_TURN_ACCEL
-            : C.GROUND_ACCEL
-          : C.AIR_ACCEL;
-        if (player.vx < targetVx) {
-          player.vx = Math.min(targetVx, player.vx + accel * dt);
-        } else if (player.vx > targetVx) {
-          player.vx = Math.max(targetVx, player.vx - accel * dt);
-        }
+      // Brief wall-stick grace: when clinging to a wall and rolling thumb away to wall-jump,
+      // hold horizontal position briefly so the player doesn't detach before tapping Jump.
+      const tryingToPullOffWall =
+        !player.onGround &&
+        player.wallDir !== 0 &&
+        input.moveX === -player.wallDir &&
+        player.wallStickTimer > 0;
+
+      if (tryingToPullOffWall) {
+        player.vx = 0;
       } else {
-        const decel = player.onGround ? C.GROUND_DECEL : C.AIR_DECEL;
-        if (player.vx > 0) {
-          player.vx = Math.max(0, player.vx - decel * dt);
-        } else if (player.vx < 0) {
-          player.vx = Math.min(0, player.vx + decel * dt);
+        const targetVx = input.moveX * C.MAX_RUN_SPEED;
+        if (input.moveX !== 0) {
+          player.facing = input.moveX > 0 ? 1 : -1;
+          const reversing = player.vx !== 0 && Math.sign(player.vx) !== input.moveX;
+          const accel = player.onGround
+            ? reversing
+              ? C.GROUND_TURN_ACCEL
+              : C.GROUND_ACCEL
+            : C.AIR_ACCEL;
+          if (player.vx < targetVx) {
+            player.vx = Math.min(targetVx, player.vx + accel * dt);
+          } else if (player.vx > targetVx) {
+            player.vx = Math.max(targetVx, player.vx - accel * dt);
+          }
+        } else {
+          const decel = player.onGround ? C.GROUND_DECEL : C.AIR_DECEL;
+          if (player.vx > 0) {
+            player.vx = Math.max(0, player.vx - decel * dt);
+          } else if (player.vx < 0) {
+            player.vx = Math.min(0, player.vx + decel * dt);
+          }
         }
       }
     }
@@ -284,10 +301,10 @@
         player.vy = C.WALL_JUMP_VY;
         player.facing = kickDir;
         player.wallCoyoteTimer = 0;
-      player.wallJumpAnimTimer = 0;
+        player.wallStickTimer = 0;
         player.wallDir = 0;
         player.wallJumpLockTimer = C.WALL_JUMP_LOCK_TIME;
-        player.wallJumpAnimTimer = 0.12;
+        player.wallJumpAnimTimer = 0.14;
         player.jumpBufferTimer = 0;
         player.airJumpsLeft = C.MAX_AIR_JUMPS;
         player.dashAvailable = true;
@@ -489,11 +506,15 @@
 
     // 9. Wall contact & Wall Slide clamping (only when airborne)
     if (!player.onGround) {
-      player.wallDir = detectWallContact(world, player);
+      player.wallDir = detectWallContact(world, player, 1.5);
+      const pressingToward = input.moveX !== 0 && input.moveX === player.wallDir;
       const pressingAway = input.moveX !== 0 && input.moveX === -player.wallDir;
-      if (player.wallDir !== 0 && player.vy > 0 && player.dashTimer <= 0 && !pressingAway) {
-        // Grip immediately when pressing toward the wall, or gently once falling past 30px/s
-        if (input.moveX === player.wallDir || player.vy >= 30) {
+      if (player.wallDir !== 0 && pressingToward) {
+        player.wallStickTimer = C.WALL_STICK_TIME;
+      }
+      if (player.wallDir !== 0 && player.vy > 0 && player.dashTimer <= 0 && (!pressingAway || player.wallStickTimer > 0)) {
+        // Grip immediately when pressing toward the wall, or gently once falling past 24px/s
+        if (pressingToward || player.vy >= 24) {
           player.vy = Math.min(player.vy, C.WALL_SLIDE_MAX_FALL);
           player.isWallSliding = true;
           player.wallJumpAnimTimer = 0;
@@ -502,6 +523,7 @@
       }
     } else {
       player.wallDir = 0;
+      player.wallStickTimer = 0;
     }
 
     if (player.onGround && !player.wasOnGround) {

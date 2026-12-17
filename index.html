@@ -88,6 +88,7 @@
           <div class="modal-buttons">
             <button type="button" class="btn-primary" id="btn-resume">Continuar</button>
             <button type="button" class="btn-secondary" id="btn-restart-pause">Reiniciar [R]</button>
+            <button type="button" class="btn-ghost" id="btn-customize-touch">🎛️ Ajustar Controles</button>
             <button type="button" class="btn-ghost" id="btn-next-track-pause">⏭ Trocar Música</button>
             <button type="button" class="btn-ghost" id="btn-menu-pause">Menu Principal</button>
           </div>
@@ -155,18 +156,38 @@
       <!-- Controles Multi-Touch para Android / Mobile -->
       <div class="touch-controls" id="touch-controls" aria-hidden="true">
         <div class="touch-top-actions">
-          <button type="button" class="touch-mini-btn" id="touch-pause" aria-label="Pausar">❚❚</button>
+          <button type="button" class="touch-mini-btn" id="touch-config" aria-label="Ajustar controles" title="Ajustar botões">⚙</button>
           <button type="button" class="touch-mini-btn" id="touch-reset" aria-label="Reiniciar fase">↺</button>
+          <button type="button" class="touch-mini-btn" id="touch-pause" aria-label="Pausar">❚❚</button>
+        </div>
+
+        <!-- Painel Flutuante de Ajuste de Controles -->
+        <div class="touch-editor-bar hidden" id="touch-editor-bar" role="dialog" aria-label="Ajustar controles">
+          <div class="touch-editor-title">🎛️ Arraste os botões ou ajuste abaixo</div>
+          <div class="touch-editor-sliders">
+            <label class="touch-slider-row">
+              <span>Tamanho <strong id="touch-scale-val">115%</strong></span>
+              <input type="range" id="touch-scale-slider" min="80" max="155" step="5" value="115" />
+            </label>
+            <label class="touch-slider-row">
+              <span>Opacidade <strong id="touch-opacity-val">82%</strong></span>
+              <input type="range" id="touch-opacity-slider" min="35" max="100" step="5" value="82" />
+            </label>
+          </div>
+          <div class="touch-editor-actions">
+            <button type="button" class="btn-ghost btn-tiny" id="btn-touch-reset-layout">↺ Padrão</button>
+            <button type="button" class="btn-primary btn-tiny" id="btn-touch-done">✓ Salvar</button>
+          </div>
         </div>
 
         <div class="touch-bottom-bar">
-          <div class="touch-dpad" id="touch-dpad">
+          <div class="touch-dpad touch-draggable" id="touch-dpad" data-drag-key="dpad">
             <button type="button" class="touch-btn touch-dir" id="touch-left" aria-label="Esquerda">◀</button>
             <button type="button" class="touch-btn touch-dir" id="touch-right" aria-label="Direita">▶</button>
           </div>
           <div class="touch-action-group">
-            <button type="button" class="touch-btn touch-dash" id="touch-dash" aria-label="Dash">⚡</button>
-            <button type="button" class="touch-btn touch-jump" id="touch-jump" aria-label="Pular">▲</button>
+            <button type="button" class="touch-btn touch-dash touch-draggable" id="touch-dash" data-drag-key="dash" aria-label="Dash">⚡</button>
+            <button type="button" class="touch-btn touch-jump touch-draggable" id="touch-jump" data-drag-key="jump" aria-label="Pular">▲</button>
           </div>
         </div>
       </div>
