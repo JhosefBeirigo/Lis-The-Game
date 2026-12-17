@@ -1,0 +1,14 @@
+{
+  "appId": "com.jhosefbeirigo.listhegame",
+  "appName": "Lis The Game",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#110b22",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

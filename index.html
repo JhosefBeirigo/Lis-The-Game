@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#ff4d8d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Lis The Game" />
+  <title>Lis The Game — Speedrun 2D</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="shell">
+    <div class="stage-frame" id="stage-frame">
+      <canvas id="game-canvas" width="640" height="360" aria-label="Lis The Game"></canvas>
+
+      <!-- Menu Principal -->
+      <section class="overlay overlay-menu" id="overlay-menu">
+        <div class="menu-card">
+          <div class="title-block">
+            <span class="title-heart" aria-hidden="true">♥</span>
+            <h1>LIS THE GAME</h1>
+            <span class="title-heart" aria-hidden="true">♥</span>
+          </div>
+          <p class="tagline" id="menu-tagline">Escolha seu personagem e corra para dar o beijo no menor tempo!</p>
+
+          <div class="char-select" role="radiogroup" aria-label="Selecionar personagem">
+            <button type="button" class="char-btn active" id="btn-char-jho" data-char="jho">
+              <span class="sprite-preview sprite-jho"></span>
+              <span class="char-name">Jho</span>
+              <span class="char-goal">Meta: beijar a Lis</span>
+            </button>
+            <button type="button" class="char-btn" id="btn-char-lis" data-char="lis">
+              <span class="sprite-preview sprite-lis"></span>
+              <span class="char-name">Lis</span>
+              <span class="char-goal">Meta: beijar o Jho</span>
+            </button>
+          </div>
+
+          <div class="level-grid" id="level-grid" aria-label="Selecionar fase"></div>
+
+          <div class="menu-actions">
+            <button type="button" class="btn-primary" id="btn-play">▶ JOGAR FASE 1</button>
+            <button type="button" class="btn-ghost" id="btn-mute-menu">🔊 Som: Ligado</button>
+            <button type="button" class="btn-ghost hidden" id="btn-fullscreen">⛶ Tela Cheia</button>
+          </div>
+
+          <div class="music-bar" id="music-bar">
+            <span class="music-now" id="menu-track-label">♪ 8-bit: Lisboa</span>
+            <div class="music-btns">
+              <button type="button" class="btn-ghost btn-tiny" id="btn-prev-track" aria-label="Música anterior">⏮</button>
+              <button type="button" class="btn-ghost btn-tiny" id="btn-next-track" aria-label="Próxima música">⏭</button>
+            </div>
+          </div>
+
+          <div class="controls-bar">
+            <span><kbd>←</kbd><kbd>→</kbd> ou <kbd>A</kbd><kbd>D</kbd> Mover</span>
+            <span><kbd>Espaço</kbd> / <kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Z</kbd> Pular</span>
+            <span><kbd>R</kbd> Reinício instantâneo</span>
+            <span><kbd>Esc</kbd> Pausar</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pausa -->
+      <section class="overlay hidden" id="overlay-pause">
+        <div class="modal-card">
+          <h2>PAUSADO</h2>
+          <p id="pause-level-name"></p>
+          <p class="pause-track" id="pause-track-label"></p>
+          <div class="modal-buttons">
+            <button type="button" class="btn-primary" id="btn-resume">Continuar</button>
+            <button type="button" class="btn-secondary" id="btn-restart-pause">Reiniciar [R]</button>
+            <button type="button" class="btn-ghost" id="btn-next-track-pause">⏭ Trocar Música</button>
+            <button type="button" class="btn-ghost" id="btn-menu-pause">Menu Principal</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Vitória da Fase (após cena do beijo) -->
+      <section class="overlay hidden" id="overlay-victory">
+        <div class="modal-card victory-card">
+          <div class="badge-row">
+            <span class="victory-tag">♥ BEIJO CONQUISTADO! ♥</span>
+            <span class="pb-badge hidden" id="victory-pb-badge">NOVO RECORDE!</span>
+          </div>
+          <h2 id="victory-title">Fase Concluída</h2>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">TEMPO</span>
+              <strong class="stat-val" id="victory-time">00.000</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">MEDALHA</span>
+              <strong class="stat-val" id="victory-medal">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">CORAÇÕES</span>
+              <strong class="stat-val" id="victory-hearts">0 / 3</strong>
+            </div>
+          </div>
+
+          <p class="medal-hint" id="victory-next-medal"></p>
+
+          <div class="modal-buttons">
+            <button type="button" class="btn-primary" id="btn-next-level">Próxima Fase [Espaço]</button>
+            <button type="button" class="btn-secondary" id="btn-retry-level">Melhorar Tempo [R]</button>
+            <button type="button" class="btn-ghost" id="btn-menu-victory">Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Fim da Campanha -->
+      <section class="overlay hidden" id="overlay-campaign">
+        <div class="modal-card victory-card">
+          <span class="victory-tag">♥ TODOS OS BEIJOS CONQUISTADOS! ♥</span>
+          <h2>CAMPANHA COMPLETA</h2>
+          <div class="couple-preview">
+            <span class="sprite-preview sprite-jho celebrate"></span>
+            <span class="big-heart">♥</span>
+            <span class="sprite-preview sprite-lis celebrate"></span>
+          </div>
+          <p class="campaign-summary" id="campaign-summary"></p>
+          <div class="modal-buttons">
+            <button type="button" class="btn-primary" id="btn-campaign-replay">Jogar Novamente</button>
+            <button type="button" class="btn-ghost" id="btn-campaign-menu">Menu Principal</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Aviso amigável de modo paisagem no Android em pé -->
+      <div class="rotate-banner hidden" id="rotate-banner" role="status">
+        <span>📱 Gire o celular para <strong>deitado (paisagem)</strong> para melhor controle!</span>
+        <button type="button" class="btn-ghost btn-tiny" id="btn-dismiss-rotate">OK</button>
+      </div>
+
+      <!-- Controles Multi-Touch para Android / Mobile -->
+      <div class="touch-controls" id="touch-controls" aria-hidden="true">
+        <div class="touch-top-actions">
+          <button type="button" class="touch-mini-btn" id="touch-pause" aria-label="Pausar">❚❚</button>
+          <button type="button" class="touch-mini-btn" id="touch-reset" aria-label="Reiniciar fase">↺</button>
+        </div>
+
+        <div class="touch-bottom-bar">
+          <div class="touch-dpad" id="touch-dpad">
+            <button type="button" class="touch-btn touch-dir" id="touch-left" aria-label="Esquerda">◀</button>
+            <button type="button" class="touch-btn touch-dir" id="touch-right" aria-label="Direita">▶</button>
+          </div>
+          <div class="touch-action-group">
+            <button type="button" class="touch-btn touch-jump" id="touch-jump" aria-label="Pular">▲</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script defer src="src/constants.js"></script>
+  <script defer src="src/input.js"></script>
+  <script defer src="src/soundtrack.js"></script>
+  <script defer src="src/audio.js"></script>
+  <script defer src="src/levels.js"></script>
+  <script defer src="src/entities.js"></script>
+  <script defer src="src/physics.js"></script>
+  <script defer src="src/sprites.js"></script>
+  <script defer src="src/tileset.js"></script>
+  <script defer src="src/renderer.js"></script>
+  <script defer src="src/main.js"></script>
+</body>
+</html>

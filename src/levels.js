@@ -1,0 +1,250 @@
+(function (G) {
+  'use strict';
+
+  // Legend:
+  // '.' empty      '#' solid tile   '=' one-way platform
+  // '^' spike up   'v' spike down   'S' spring pad
+  // 'B' crumble    'H' heart (x3)   'C' checkpoint
+  // 'P' spawn      'G' goal partner (waiting for kiss!)
+  //
+  // Physics reachability guarantees (120Hz):
+  // - Max normal jump height: ~83px (2.59 tiles) -> max unassisted vertical climb = 2 tiles
+  // - Max flat running jump distance: ~160px (5.0 tiles) -> max unassisted gap = 4 tiles
+  // - Spring bounce height: ~180px (5.6 tiles) -> easily clears 3–4 tile vertical climbs
+
+  const THEMES = {
+    garden: {
+      id: 'garden',
+      skyTop: '#241c4a',
+      skyMid: '#5c3c78',
+      skyBot: '#f08b72',
+      sunColor: '#ffe08a',
+      hillFar: '#3d2a5c',
+      hillNear: '#2b2045',
+      cloudColor: 'rgba(255, 214, 194, 0.35)',
+      topColor: '#56c46f',
+      topHighlight: '#8be890',
+      groundFill: '#6e493a',
+      groundDark: '#4a2f27',
+      groundLight: '#8a5d48',
+      oneWayTop: '#e0a96d',
+      oneWayBase: '#9c653b',
+      stars: false,
+    },
+    rooftops: {
+      id: 'rooftops',
+      skyTop: '#1c1538',
+      skyMid: '#4f2861',
+      skyBot: '#d95b7a',
+      sunColor: '#ffb36b',
+      hillFar: '#2e1b47',
+      hillNear: '#1e1330',
+      cloudColor: 'rgba(255, 175, 195, 0.25)',
+      topColor: '#7a7599',
+      topHighlight: '#a5a1c4',
+      groundFill: '#4d3b59',
+      groundDark: '#33253d',
+      groundLight: '#695278',
+      oneWayTop: '#d97b66',
+      oneWayBase: '#8f4439',
+      stars: true,
+    },
+    clouds: {
+      id: 'clouds',
+      skyTop: '#23519e',
+      skyMid: '#4f91d9',
+      skyBot: '#b5e3ff',
+      sunColor: '#fff5b8',
+      hillFar: '#7ab2e8',
+      hillNear: '#5e96d4',
+      cloudColor: 'rgba(255, 255, 255, 0.55)',
+      topColor: '#ffffff',
+      topHighlight: '#e8f7ff',
+      groundFill: '#7f99c7',
+      groundDark: '#5b74a3',
+      groundLight: '#a6bee3',
+      oneWayTop: '#ffe082',
+      oneWayBase: '#c9943c',
+      stars: false,
+    },
+    castle: {
+      id: 'castle',
+      skyTop: '#120d26',
+      skyMid: '#2b1b4d',
+      skyBot: '#57337a',
+      sunColor: '#e8e4ff',
+      hillFar: '#21143b',
+      hillNear: '#160d29',
+      cloudColor: 'rgba(180, 145, 230, 0.2)',
+      topColor: '#9078b8',
+      topHighlight: '#b9a3de',
+      groundFill: '#3b3252',
+      groundDark: '#251e36',
+      groundLight: '#544873',
+      oneWayTop: '#c483d9',
+      oneWayBase: '#78418c',
+      stars: true,
+    },
+    starlight: {
+      id: 'starlight',
+      skyTop: '#0b0a21',
+      skyMid: '#251b54',
+      skyBot: '#8c3b7a',
+      sunColor: '#ffd4e5',
+      hillFar: '#1f1542',
+      hillNear: '#130c2b',
+      cloudColor: 'rgba(255, 166, 214, 0.22)',
+      topColor: '#ff70a6',
+      topHighlight: '#ffa6c9',
+      groundFill: '#3d2b5c',
+      groundDark: '#24183b',
+      groundLight: '#5c4287',
+      oneWayTop: '#ffd166',
+      oneWayBase: '#b8832c',
+      stars: true,
+    },
+  };
+
+  const LEVELS = [
+    {
+      id: 1,
+      name: 'Jardim do Encontro',
+      subtitle: 'Aqueça as pernas: saltos limpos e ritmo constante!',
+      theme: THEMES.garden,
+      medals: { gold: 9.5, silver: 13.0, bronze: 18.0 },
+      map: [
+        '..............................................',
+        '..............................................',
+        '..............................................',
+        '.......................H......................',
+        '.....................=====....................',
+        '.....................................H........',
+        '.............H.........===..........====......',
+        '...........=====...............===............',
+        '........===.........===.......................',
+        '..P........^....#..^....#..^^..#.....^^....G..',
+        '#################.######.#######....##########',
+        '#################.######.#######....##########',
+      ],
+      movingPlatforms: [],
+      patrollers: [],
+    },
+    {
+      id: 2,
+      name: 'Telhados da Cidade',
+      subtitle: 'Use as molas e plataformas móveis para cortar caminho!',
+      theme: THEMES.rooftops,
+      medals: { gold: 12.0, silver: 16.0, bronze: 22.0 },
+      map: [
+        '....................................................',
+        '....................................................',
+        '....................................................',
+        '.................................H..................',
+        '..............H................=====................',
+        '............====...........===.......===............',
+        '........###......===................................',
+        '........#..................................H........',
+        '........#............###.................=====......',
+        '..P...S.#...^^...S...###....C...................G...',
+        '#########...#########...#######............#########',
+        '#########...#########...#######............#########',
+      ],
+      movingPlatforms: [
+        // Sweeps cols 32..41 flush with floor row 10 inside open pit (cols 31..42)
+        { col: 32, row: 10, widthTiles: 3, dxTiles: 7, dyTiles: 0, speed: 1.9, phase: 0 },
+      ],
+      patrollers: [],
+    },
+    {
+      id: 3,
+      name: 'Ponte das Nuvens',
+      subtitle: 'Não pare! Os blocos quebram logo após você pisar.',
+      theme: THEMES.clouds,
+      medals: { gold: 13.0, silver: 17.5, bronze: 24.0 },
+      map: [
+        '......................................................',
+        '......................................................',
+        '......................................................',
+        '........................................H.............',
+        '..................H...................=====...........',
+        '................=====.................................',
+        '........................===......===..................',
+        '...........===......BBB......BBB.......BBB............',
+        '.......BBB.....BBB.........................H..........',
+        '..P......................C........S...........BB...G..',
+        '######.....###.....#####.###.....###............######',
+        '######.....###.....#####.###.....###............######',
+      ],
+      movingPlatforms: [
+        // Sweeps cols 37..45 flush with floor row 10 inside open pit (cols 36..47)
+        { col: 37, row: 10, widthTiles: 3, dxTiles: 6, dyTiles: 0, speed: 2.1, phase: 0.4 },
+      ],
+      patrollers: [],
+    },
+    {
+      id: 4,
+      name: 'Castelo Violeta',
+      subtitle: 'Desvie das lâminas em patrulha e domine a rota superior.',
+      theme: THEMES.castle,
+      medals: { gold: 14.0, silver: 19.0, bronze: 26.0 },
+      map: [
+        '........................................................',
+        '........................................................',
+        '........................................................',
+        '.............................H..........................',
+        '...........................=====........................',
+        '..............H.........................................',
+        '............=====......===.......===..........H.........',
+        '...................###...............###....=====.......',
+        '........===........#.................#..................',
+        '..P.........^^..S..#........C....S...#.............G....',
+        '########...#########...######..#######........##########',
+        '########...#########...######..#######........##########',
+      ],
+      movingPlatforms: [
+        // Sweeps cols 39..44 flush with floor row 10 inside open pit (cols 38..45)
+        { col: 39, row: 10, widthTiles: 2, dxTiles: 4, dyTiles: 0, speed: 2.1, phase: 0 },
+      ],
+      patrollers: [
+        { col: 10, row: 7, dxTiles: 4, dyTiles: 0, speed: 2.2, radius: 11, phase: 0 },
+        { col: 24, row: 7, dxTiles: 5, dyTiles: 0, speed: 2.4, radius: 11, phase: 1.5 },
+        { col: 41, row: 6, dxTiles: 0, dyTiles: 2, speed: 2.2, radius: 11, phase: 0.6 },
+      ],
+    },
+    {
+      id: 5,
+      name: 'Corrida pelo Beijo',
+      subtitle: 'O desafio final sob as estrelas — dê tudo pelo recorde!',
+      theme: THEMES.starlight,
+      medals: { gold: 17.5, silver: 23.5, bronze: 31.0 },
+      map: [
+        '................................................................',
+        '................................................................',
+        '................................................................',
+        '...................................H............................',
+        '.................................=====..........................',
+        '.............H.....................................H............',
+        '...........=====........===...........===........=====..........',
+        '...................BBB.......###...........BBB..................',
+        '.......BBB...................#..................................',
+        '..P........S..^^..........S..#...C....S...........^^......G.....',
+        '######....######......##########.###.###.......######..#########',
+        '######....######......##########.###.###.......######..#########',
+      ],
+      movingPlatforms: [
+        // MP #1 sweeps cols 17..20 flush with floor row 10 inside open pit (cols 16..21)
+        { col: 17, row: 10, widthTiles: 2, dxTiles: 2, dyTiles: 0, speed: 2.2, phase: 0 },
+        // MP #2 sweeps cols 41..45 flush with floor row 10 inside open pit (cols 40..46)
+        { col: 41, row: 10, widthTiles: 2, dxTiles: 3, dyTiles: 0, speed: 2.1, phase: 0.8 },
+      ],
+      patrollers: [
+        { col: 11, row: 7, dxTiles: 4, dyTiles: 0, speed: 2.5, radius: 11, phase: 0 },
+        { col: 28, row: 5, dxTiles: 5, dyTiles: 0, speed: 2.6, radius: 11, phase: 1.2 },
+        { col: 49, row: 7, dxTiles: 4, dyTiles: 0, speed: 2.6, radius: 11, phase: 2.2 },
+      ],
+    },
+  ];
+
+  G.THEMES = THEMES;
+  G.LEVELS = LEVELS;
+})(typeof window !== 'undefined' ? (window.LisGame = window.LisGame || {}) : (globalThis.LisGame = globalThis.LisGame || {}));

@@ -1,0 +1,20 @@
+{
+  "name": "lis-the-game",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lis The Game — 2D Speedrun Platformer for Web & Android (Jho & Lis)",
+  "scripts": {
+    "test": "node tests/game.test.mjs",
+    "prepare:web": "node tools/prepare_web.mjs",
+    "android:init": "npm run prepare:web && npx cap add android && python3 tools/apply_android_config.py",
+    "android:sync": "npm run prepare:web && npx cap sync android && python3 tools/apply_android_config.py",
+    "android:apk": "npm run android:sync && cd android && chmod +x gradlew && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0"
+  }
+}

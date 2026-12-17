@@ -1,0 +1,26 @@
+{
+  "name": "Lis The Game",
+  "short_name": "Lis Game",
+  "description": "Plataforma 2D speedrun: jogue como Jho ou Lis e chegue ao final da fase para o beijo no menor tempo!",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#110b22",
+  "theme_color": "#ff4d8d",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
